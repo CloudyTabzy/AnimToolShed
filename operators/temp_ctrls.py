@@ -26,6 +26,8 @@ import mathutils
 import numpy as np
 import random
 from . import anim_tools
+from ..core import animdata
+from ..core import selection
 # import inspect
 # import time
 
@@ -426,7 +428,7 @@ def constraint_org_to_ctrl(self, ctrls, selected):
                 constraint.track_axis = 'TRACK_' + direction + self.axis[1]
             
             add_enabled_driver(bone.id_data, ctrl.id_data, constraint)
-        bone.bone.select = False
+        bone.select = False
         
 def create_scene_collection(obj):
     #create a collection
@@ -696,7 +698,7 @@ def add_control_bones(self, bones, rig, root_ctrl, child = False, orient_world =
     
     '''Adding all the control bones, ctrl childs and override transform bones during edit mode'''
     for bone in bones:
-        bone.id_data.data.bones[bone.name].select = False
+        bone.select = False
     #deselect the original rig in case it's linked
     if rig.mode != 'EDIT':
         bpy.ops.object.mode_set(mode = 'EDIT')
@@ -724,18 +726,6 @@ def add_control_bones(self, bones, rig, root_ctrl, child = False, orient_world =
         
     return ctrls, child_ctrls
 
-def add_ctrl_group(rig):
-    #Add the bone group if doesn't exist
-    bone_groups = rig.pose.bone_groups
-    if 'Ctrl Bones' not in bone_groups:
-        ctrl_group = bone_groups.new(name = 'Ctrl Bones')
-        ctrl_group.color_set = bpy.context.scene.btc.color_set
-        # ctrl_group.color_set = 'THEME09'
-    else:
-        ctrl_group = bone_groups['Ctrl Bones']
-        
-    return ctrl_group
-    
 def add_bone_setup_id(bone, child = False, setup = 'NONE', org ='CTRL', setup_id = 0, org_id = 0):
     #add the properties to the bone
     # if setup_id and bone.btc.setup_id and setup_id != bone.btc.setup_id:
@@ -804,10 +794,10 @@ class BtcSelections(bpy.types.Operator):
             if scene.btc.selection in {'RELATIVE_CTRLS', 'CONTROLLERS'}:
                 if obj in scene_constrained_objs and obj.type == 'ARMATURE':
                     #First collect the selected constrained bones and deselect them
-                    for bone in obj.data.bones:
+                    for bone in obj.pose.bones:
                         if not bone.select and scene.btc.selection == 'RELATIVE_CTRLS':
                             continue
-                        for con in obj.pose.bones[bone.name].constraints:
+                        for con in bone.constraints:
                             if not '_to_Ctrl' in con.name:
                                 continue
                             ctrl_objs.update({con.target})
@@ -819,7 +809,7 @@ class BtcSelections(bpy.types.Operator):
                 elif obj in scene_ctrl_objs:
                     ctrl_objs.update({obj})
                     if scene.btc.selection == 'RELATIVE_CTRLS' and obj.type == 'ARMATURE':
-                        for bone in obj.data.bones:
+                        for bone in obj.pose.bones:
                             if bone.select:
                                 ctrl_bones.update({bone.name})
                 
@@ -828,7 +818,7 @@ class BtcSelections(bpy.types.Operator):
                     #First collect the control empties or bones and deselect them
                     ctrl_objs.update({obj})
                     if obj.type == 'ARMATURE':
-                        for bone in obj.data.bones:
+                        for bone in obj.pose.bones:
                             if bone.select:
                                 ctrl_bones.update({bone.name})
                                 bone.select = False
@@ -852,15 +842,16 @@ class BtcSelections(bpy.types.Operator):
                 #select the bones if it's a control rig
                 if context.mode != 'POSE':
                     bpy.ops.object.mode_set(mode = 'POSE')
-                for ctrl_bone in ctrl_obj.data.bones:
+                for ctrl_bone in ctrl_obj.pose.bones:
                     if scene.btc.selection == 'RELATIVE_CTRLS':
                         ctrl_bone.select = True if ctrl_bone.name in ctrl_bones else False
                     elif scene.btc.selection == 'CONTROLLERS':
                         ctrl_bone.select = True
                 
-                #Reset active bone in selection order to use context.selected_pose_bone[-1].bone
-                if context.selected_pose_bones[-1].name in ctrl_obj.pose.bones:
-                    ctrl_obj.data.bones.active = context.selected_pose_bones[-1].bone
+                #Make the last selected controller the active bone
+                selected_ctrls = [ctrl_bone for ctrl_bone in ctrl_obj.pose.bones if ctrl_bone.select]
+                if selected_ctrls:
+                    ctrl_obj.data.bones.active = selected_ctrls[-1].bone
                     
         elif scene.btc.selection in {'RELATIVE_CONSTRAINED', 'CONSTRAINED'}:
             for constrained_rig in constrained_rigs:
@@ -869,8 +860,8 @@ class BtcSelections(bpy.types.Operator):
                 context.view_layer.objects.active = constrained_rig
                 if constrained_rig.mode != 'POSE':
                     bpy.ops.object.mode_set(mode = 'POSE')
-                for bone in constrained_rig.data.bones:
-                    for con in constrained_rig.pose.bones[bone.name].constraints:
+                for bone in constrained_rig.pose.bones:
+                    for con in bone.constraints:
                         if not '_to_Ctrl' in con.name:
                             continue
                         if con.target in ctrl_objs and scene.btc.selection == 'RELATIVE_CONSTRAINED':
@@ -879,18 +870,15 @@ class BtcSelections(bpy.types.Operator):
                                 bone.select = True
                         elif scene.btc.selection == 'CONSTRAINED':
                             bone.select = True
-                            constrained_rig.data.bones.active = bone
+                            constrained_rig.data.bones.active = bone.bone
                         else:
                             bone.select = False
                             
                         if bone.select:
-                            constrained_rig.data.bones.active = bone
+                            constrained_rig.data.bones.active = bone.bone
                             
-        if hasattr(anim_tools, 'bone_selection'):
-            #Reset selection order in order to use context.selected_pose_bone[-1].bone
-            anim_tools.bone_selection = list(context.selected_pose_bones)
-            anim_tools.obj_selection = list(context.selected_objects)
-            # Tools.selection_order(self, context)
+        #Start the selection order again from the new selection
+        selection.reset(context)
         return {'FINISHED'}
 
 def copy_modifiers(modifier):
@@ -1101,7 +1089,7 @@ def get_bone_fcurves(posebone):
         return transform_fcus
     
     for action in actions:
-        fcurves = anim_tools.get_fcurves_channelbag(obj, action)
+        fcurves = animdata.fcurves_of(obj, action)
         
         for transform in transformations:
             if transform == 'rotation_quaternion' or transform == 'rotation_axis_angle':
@@ -1131,7 +1119,7 @@ def add_bone_fcurves(posebone, transform_fcus):
     rotation = anim_tools.rot_mode_to_channel(posebone.rotation_mode)
           
     transformations = ['location', rotation]
-    fcurves = anim_tools.get_fcurves_channelbag(obj, obj.animation_data.action)
+    fcurves = animdata.fcurves_of(obj, animdata.assigned_action(obj), ensure=True)
 
     for transform in transformations:
         if transform in transform_fcus:
@@ -1142,8 +1130,7 @@ def add_bone_fcurves(posebone, transform_fcus):
             array_len = 3
 
         for i in range(array_len):
-            fcu = fcurves.new(data_path = bone_path + '.' + transform, index = i)
-            anim_tools.add_group_to_fcurve(obj, fcu, posebone.name)
+            fcu = fcurves.new(data_path = bone_path + '.' + transform, index = i, group_name = posebone.name)
             # bone_fcurves.append(fcu)
             if transform not in transform_fcus:
                 transform_fcus.update({transform : [fcu]})
@@ -1207,7 +1194,7 @@ def smartbake_to_ctrls(context, self, posebones, ctrls, ctrl_rig = None, distanc
             actions.add(posebone.id_data.animation_data.action)
 
         #getting all the fcurves from all the actions
-        fcus = (fcu for action in actions for fcu in anim_tools.get_fcurves_channelbag(org_rig, action))
+        fcus = (fcu for action in actions for fcu in animdata.fcurves_of(org_rig, action))
 
         ctrl_rig = ctrl_bone.id_data
         
@@ -1257,7 +1244,7 @@ def smartbake_to_ctrls(context, self, posebones, ctrls, ctrl_rig = None, distanc
                     smartfcurve.distance = (self.org_obj.matrix_world @ posebone.matrix).inverted() @ ctrl_bone_matrix #@ ctrl_bone.id_data.matrix_world
             
             #getting the action or channelbag for adding new fcurves
-            fcurves_container = anim_tools.get_fcurves_container(ctrl_rig, ctrl_rig.animation_data.action)
+            fcurves_container = animdata.channelbag_of(ctrl_rig, ctrl_rig.animation_data.action, ensure=True)
             fcu_new = smartbake_add_fcurve(fcurves_container, new_data_path, smartfcurve.index, smartfcurve.group)
             smartfcurve.update_fcurves(fcu_new, new_data_path)
             if anim_tools.filter_properties(self, fcu_new):
@@ -1381,7 +1368,7 @@ def smartbake_to_ik(context, posebones, chain, sb):
         for action in actions:
             if action is None:
                 continue
-            fcurves = anim_tools.get_fcurves_channelbag(obj, action)
+            fcurves = animdata.fcurves_of(obj, action)
             for fcu in fcurves:
                 #check if the fcurve is in the original bones
                 path = fcu.data_path.split('"].')[0] + ('"]')
@@ -1413,10 +1400,9 @@ def smartbake_to_ik(context, posebones, chain, sb):
             array_len = 4 if transform in ['rotation_quaternion', 'rotation_axis_angle'] else 3
             for array_index in range(array_len):
                 data_path = path + '.' + transform
-                fcurves = anim_tools.get_fcurves_channelbag(ctrl.id_data, ctrl_action)
+                fcurves = animdata.fcurves_of(ctrl.id_data, ctrl_action, ensure=True)
                 try:
-                    fcu = fcurves.new(data_path = data_path, index = array_index)
-                    anim_tools.add_group_to_fcurve(ctrl.id_data, fcu, ctrl.name)
+                    fcu = fcurves.new(data_path = data_path, index = array_index, group_name = ctrl.name)
                 except RuntimeError:
                     #in case it was already existing because of previous setup, find it and clean it
                     fcu = fcurves.find(data_path, index = array_index)
@@ -1452,7 +1438,7 @@ def get_enabled_keyframes(ctrl_rig, action_frames_remove):
     if action in action_frames_remove:
         return action_frames_remove[action]
     
-    fcurves = anim_tools.get_fcurves_channelbag(ctrl_rig, action)
+    fcurves = animdata.fcurves_of(ctrl_rig, action)
     enable_fcu = fcurves.find('animtoolbox.ctrls_enabled')
     if not enable_fcu:
         return None
@@ -1507,8 +1493,8 @@ def add_missing_fcurves(action, posebone, smartfcus):
     
     transforms = get_transforms_array(posebone, track_filter = True)
     obj = posebone.id_data
-    fcu_container = anim_tools.get_fcurves_container(obj, action)
-    if not fcu_container:
+    fcu_container = animdata.channelbag_of(obj, action, ensure=True)
+    if fcu_container is None:
         return
     
     for transform, index_len in transforms.items():
@@ -1523,9 +1509,7 @@ def add_missing_fcurves(action, posebone, smartfcus):
             if smartfcurve:
                 continue
             try:
-                fcu = fcu_container.fcurves.new(data_path, index = array_index)
-                group = fcu_container.groups.new(posebone.name) if posebone.name not in fcu_container.groups else fcu_container.groups[posebone.name]
-                fcu.group = group
+                fcu = fcu_container.fcurves.new(data_path, index = array_index, group_name = posebone.name)
                 smartfcurve = get_smartfcurve(fcu, smartfcus, posebone, fcu.data_path, fcu.array_index, True)
 
                 smartfcus.update({(data_path, array_index) : smartfcurve})
@@ -1536,15 +1520,7 @@ def add_missing_fcurves(action, posebone, smartfcus):
 def smartbake_add_fcurve(fcu_container , data_path, array_index, groupname):
     '''Add a new fcurve to an action if it's still not existing'''
 
-    fcu = fcu_container.fcurves.find(data_path, index = array_index)
-
-    if not fcu:
-        fcu = fcu_container.fcurves.new(data_path, index = array_index)
-        #get the group
-        group = fcu_container.groups.new(groupname) if groupname not in fcu_container.groups else fcu_container.groups[groupname]
-        fcu.group = group
-        
-    return fcu
+    return fcu_container.fcurves.ensure(data_path, index = array_index, group_name = groupname)
 
 
 def get_smartfcurve(fcu, smartfcus, posebone, data_path, index = None, sb = True):
@@ -1947,7 +1923,7 @@ def count_fcurve_ranges(obj, posebones):
     bone_path_ids = [bone.path_from_id() for bone in posebones if bone.btc.setup_id]
 
     frame_range = set()
-    fcurves = anim_tools.get_fcurves_channelbag(obj, obj.animation_data.action)
+    fcurves = animdata.assigned_fcurves(obj)
     for fcu in fcurves:
         path = fcu.data_path.split('"].')[0] + ('"]')
         if path not in bone_path_ids:
@@ -2054,12 +2030,12 @@ class BakeTempCtrls(bpy.types.Operator):
             if not obj.animation_data.action:
                 action = bpy.data.actions.new(obj.name)
                 obj.animation_data.action = action
-                obj.animation_data.action_slot = anim_tools.add_action_slot(obj, action)
+                animdata.ensure_slot(obj, action)
 
             else:
                 action = obj.animation_data.action
 
-            fcurves = anim_tools.get_fcurves_channelbag(obj, action)
+            fcurves = animdata.fcurves_of(obj, action)
             deselect_all_fcurves(fcurves)
 
             smartbake(context, action, baked_bones, ids)
@@ -2113,7 +2089,7 @@ def smartbake(context, org_action, posebones, ids):
         get_bone_layers_actions(posebone, actions)
         #Get smartfcurves from the Original Bones
         for action in actions:
-            fcurves = anim_tools.get_fcurves_channelbag(posebone.id_data, action)
+            fcurves = animdata.fcurves_of(posebone.id_data, action)
             for fcu in fcurves:
                 if path not in fcu.data_path:
                     continue
@@ -2132,9 +2108,7 @@ def smartbake(context, org_action, posebones, ids):
                     #if it's not the original action then create a new fcurve in org_action where it's baked to and assign it to smartfcurve
                     #Usefull especially when working inside a new empty layer
                     if action != org_action and (fcu.data_path, fcu.array_index) not in org_action_fcus:
-                        fcurves_container = anim_tools.get_fcurves_container(posebone.id_data, org_action)
-                        if fcurves_container is None:
-                            fcurves_container = anim_tools.add_channelbag(posebone.id_data, org_action)
+                        fcurves_container = animdata.channelbag_of(posebone.id_data, org_action, ensure=True)
                         # check if the fcurve exists in the original action, and if not then create one
                         org_fcu = smartbake_add_fcurve(fcurves_container, fcu.data_path, fcu.array_index, fcu.group.name)
                         smartfcurve.fcu = org_fcu
@@ -2154,9 +2128,7 @@ def smartbake(context, org_action, posebones, ids):
         frames_remove = get_enabled_keyframes(ctrl_rig, action_frames_remove)
 
         #Getting the Fcurve container, either action or channelbag
-        fcurves_container = anim_tools.get_fcurves_container(posebone.id_data, org_action)
-        if not fcurves_container:
-            fcurves_container = anim_tools.add_channelbag(posebone.id_data, org_action)
+        fcurves_container = animdata.channelbag_of(posebone.id_data, org_action, ensure=True)
 
         if scene.btc.from_ctrl:
             ctrl_paths = set()
@@ -2164,7 +2136,7 @@ def smartbake(context, org_action, posebones, ids):
             if not ctrl_rig.animation_data.action:
                 new_action = bpy.data.actions.new(name = 'Temp_Ctrls_' + action.name)
                 ctrl_rig.animation_data.action = new_action
-                anim_tools.add_slot_to_animdata(ctrl_rig.animation_data)
+                animdata.ensure_slot(ctrl_rig, new_action)
             
             ctrl_actions = {ctrl_rig.animation_data.action}
             if ctrl_rig.type == 'ARMATURE':
@@ -2184,7 +2156,7 @@ def smartbake(context, org_action, posebones, ids):
 
             for ctrl_action in ctrl_actions:
                 #iterate over ctrl rig fcurves
-                fcurves = anim_tools.get_fcurves_channelbag(ctrl_rig, ctrl_action)
+                fcurves = animdata.fcurves_of(ctrl_rig, ctrl_action)
                 # for ctrl_path in ctrl_paths:
                 for ctrl_fcu in fcurves:
                     #find the fcurve
@@ -2304,7 +2276,7 @@ def remove_empty(btc, empty, ctrl_rig_bones):
 
     if action:
         if hasattr(action, 'slots'):
-            anim_tools.remove_empty_slots(action)
+            animdata.remove_unused_slots(action)
             if len(action.slots):
                 return
         bpy.data.actions.remove(action)
@@ -2422,7 +2394,7 @@ def remove_constraints(context, ids, controllers, controlled_objs):
                 con.target = None
                 bone.constraints.remove(con)
                 #select the original bone
-                obj.data.bones[bone.name].select = True
+                bone.select = True
                 #remove any fcurve channels of the constraints
                 if obj.animation_data is None:
                     continue
@@ -2430,7 +2402,7 @@ def remove_constraints(context, ids, controllers, controlled_objs):
                     continue
                 
                 #remove fcurves related to the constraint
-                fcurves = anim_tools.get_fcurves_channelbag(obj, obj.animation_data.action)
+                fcurves = animdata.assigned_fcurves(obj)
                 con_fcu = fcurves.find(con_path)
                 if con_fcu is not None:
                     fcurves.remove(con_fcu)
@@ -2621,7 +2593,7 @@ def remove_selected(context, ids, controllers):
         if not rig.animation_data.action:
             continue
 
-        fcurves = anim_tools.get_fcurves_channelbag(rig, rig.animation_data.action)
+        fcurves = animdata.assigned_fcurves(rig)
         for fcu in fcurves:
             if len(fcu.data_path.split('"')) < 2:
                 continue
@@ -2875,7 +2847,7 @@ def remove_tempctrls_channels(obj, ctrls):
     
     action = obj.animation_data.action
     ctrl_paths = [ctrl.path_from_id() for ctrl in ctrls]
-    fcurves = anim_tools.get_fcurves_channelbag(obj, action)
+    fcurves = animdata.fcurves_of(obj, action)
     for fcu in fcurves:
         path = fcu.data_path.split('"].')[0] + ('"]')
         if path in ctrl_paths:
@@ -3349,10 +3321,7 @@ def child_prop_pose(context):
         child = rig.pose.bones[child_name]
         add_bone_setup_id(child, True, ctrl.btc.setup, 'CTRL', ctrl.btc.setup_id, ctrl.btc.org_id)
         child.rotation_mode = ctrl.rotation_mode
-        if bpy.app.version < (4, 0, 0):
-            child.bone_group = ctrl.bone_group
-        else:
-            child.color.palette = context.scene.btc.color_set
+        child.color.palette = context.scene.btc.color_set
                 
     tempctrl_shape_type(context.scene.btc, context)
     
@@ -3459,7 +3428,7 @@ class TempFK(bpy.types.Operator):
         if self.con_back and clean_bone_before_setup(context, selected):
             self.con_back = False
         
-        self.bone_selection = anim_tools.bone_selection.copy()
+        self.bone_selection = selection.ordered_bones(context)
 
         #check if bones need to flipped
         flip = False
@@ -3522,8 +3491,6 @@ class TempFK(bpy.types.Operator):
         ctrls = [rig.pose.bones[name] for name in ctrl_names]
         child_ctrls = [rig.pose.bones[name] for name in child_names]
         
-        ctrl_group = add_ctrl_group(rig) if bpy.app.version < (4, 0, 0) else None
-        
         setup = 'TEMPFK'
         setup_ids = set()
         #assign id to root control and the position
@@ -3534,7 +3501,7 @@ class TempFK(bpy.types.Operator):
         setup_id = add_id(rig, setup)
         setup_ids.add(setup_id)
         
-        assign_setup_ids(self, context, ctrls, selected, child_ctrls, setup, setup_id, ctrl_group)
+        assign_setup_ids(self, context, ctrls, selected, child_ctrls, setup, setup_id)
         
         self.flip = flip
         # flip_prop(self, context)
@@ -3803,7 +3770,7 @@ def flip_posebone(context, ctrl, bone):
     
 def fcurves_remove_bones(rig, bones):
     bone_paths = [bone.path_from_id() for bone in bones]
-    fcurves = anim_tools.get_fcurves_channelbag(rig, rig.animation_data.action)
+    fcurves = animdata.assigned_fcurves(rig)
     for fcu in fcurves:
         path = fcu.data_path.split('"].')[0] + ('"]')
         if path in bone_paths:
@@ -3850,7 +3817,7 @@ def root_update_pose(self, context):
     if len(root_ctrl.children):
         return
     #selecting the bone for the shape to apply to it as well
-    root_ctrl.bone.select = True
+    root_ctrl.select = True
     
     #if it doesn't have already setup id then add it in order to get the shape
     if not root_ctrl.btc.setup_id:
@@ -3990,19 +3957,15 @@ def copy_setup_properties(target, source):
     # target.rotation_mode = source.rotation_mode
     # target.matrix = source.matrix
     
-def assign_setup_ids(self, context, ctrls, selected, child_ctrls, setup, setup_id, ctrl_group):
+def assign_setup_ids(self, context, ctrls, selected, child_ctrls, setup, setup_id):
     '''Assign Ids and properties in Pose mode'''
 
     #Assign group, color, matrix and setup ids in pose mode
     for ctrl, bone in zip(ctrls, selected):
         obj_mat = bone.id_data.matrix_world
         ctrl.matrix = obj_mat @ bone.matrix
-        #assign the controller to a group
-        if bpy.app.version < (4, 0, 0):
-            ctrl.bone_group = ctrl_group
-        else:
-            ctrl.color.palette = context.scene.btc.color_set
-            # rig.data.bones[ctrl.name].color.palette = context.scene.btc.color_set
+        #give the controller its color
+        ctrl.color.palette = context.scene.btc.color_set
         add_bone_to_collection(rig, ctrl, col_name = 'World Space', visible = True)
         
         #Only WorldSpace controls need a new setup id on every iteration 
@@ -4028,12 +3991,7 @@ def assign_setup_ids(self, context, ctrls, selected, child_ctrls, setup, setup_i
         if self.child and child_ctrls:
             child_ctrl = child_ctrls[ctrls.index(ctrl)]
             # child_ctrl = ctrl.children[0]
-            if bpy.app.version < (4, 0, 0):
-                child_ctrl.bone_group = ctrl_group
-            else:
-                child_ctrl.color.palette = context.scene.btc.color_set
-                # rig.data.bones[child_ctrl.name].color.palette = context.scene.btc.color_set
-                
+            child_ctrl.color.palette = context.scene.btc.color_set
             add_bone_setup_id(child_ctrl, True, setup, 'CTRL', setup_id, org_id)
             
         #get custom shape and assign the matrix
@@ -4273,14 +4231,12 @@ class WorldSpaceCtrls(bpy.types.Operator, WorldSpaceProperties):
         ctrls = [rig.pose.bones[name] for name in ctrl_names]
         child_ctrls = [rig.pose.bones[name] for name in child_names]
 
-        ctrl_group = add_ctrl_group(rig) if bpy.app.version < (4, 0, 0) else None
-        
         self.setup_type = {'COPY' : 'WORLDSPACE', 'TRACK' : 'TRACK_TO', 'CURSOR' : 'WORLDSPACE_CURSOR'}
 
         setup = self.setup_type[self.ws_type]
 
         setup_id = None
-        assign_setup_ids(self, context, ctrls, selected, child_ctrls, setup, setup_id, ctrl_group)
+        assign_setup_ids(self, context, ctrls, selected, child_ctrls, setup, setup_id)
 
         tempctrl_shape_type(self, context)
         
@@ -4496,15 +4452,13 @@ class WorldSpaceCtrls(bpy.types.Operator, WorldSpaceProperties):
         context.view_layer.objects.active = rig
         rig.data.bones.active = rig.data.bones[ctrl.name]
         if root_name:
-            if root_name in rig.data.bones:
-                rig.data.bones[root_name].select = False
+            if root_name in rig.pose.bones:
+                rig.pose.bones[root_name].select = False
         
         custom_range_switch(context.scene, action, rig)
 
-        if hasattr(anim_tools, 'bone_selection'):
-            #Reset selection order in order to use context.selected_pose_bone[-1].bone
-            anim_tools.bone_selection = list(context.selected_pose_bones)
-            anim_tools.obj_selection = list(context.selected_objects)
+        #Start the selection order again from the new selection
+        selection.reset(context)
         # print('\nseconds\n', time.time() - sec)
         
         del ctrls, child_names, selected, root_name, rig, setup_ids
@@ -4560,10 +4514,7 @@ class AddEmptyCtrls(bpy.types.Operator):
         org_id = add_id(rig, 'NONE', setup_id)
         add_bone_setup_id(ctrl, False, setup, 'CTRL', setup_id, org_id)
 
-        if bpy.app.version < (4, 0, 0):
-            ctrl.bone_group = color
-        else:
-            ctrl.color.palette = color
+        ctrl.color.palette = color
         
     def execute(self, context):
 
@@ -4603,8 +4554,7 @@ class AddEmptyCtrls(bpy.types.Operator):
         
         bpy.ops.object.mode_set(mode = 'POSE')
 
-        #Add either a color group or color set, depends on the Blender version
-        color = add_ctrl_group(rig) if bpy.app.version < (4, 0, 0) else context.scene.btc.color_set
+        color = context.scene.btc.color_set
         
         if selected:
             # Controls Based on Existing bones
@@ -4622,7 +4572,7 @@ class AddEmptyCtrls(bpy.types.Operator):
 
         #deselect the original bones and set the new ctrls active
         for bone in selected:
-            bone.id_data.data.bones[bone.name].select = False
+            bone.select = False
         rig.data.bones.active = rig.data.bones[ctrl.name]
 
         tempctrl_shape_type(context.scene.btc, context)
@@ -4634,7 +4584,7 @@ def custom_range_switch(scene, action, rig):
     if scene.btc.bake_range_type != 'CUSTOM':
         return
     frame_start, frame_end = scene.btc.bake_range
-    fcurves = anim_tools.get_fcurves_channelbag(rig, action)
+    fcurves = animdata.fcurves_of(rig, action)
     fcu = fcurves.find(data_path = 'animtoolbox.ctrls_enabled', index = 0)
     if fcu is None:
         fcu = fcurves.new('animtoolbox.ctrls_enabled')
@@ -5017,9 +4967,6 @@ class AddEmpties(bpy.types.Operator):
 def add_bone_to_collection(rig, bone, col_name = 'MCH', visible = False):
     '''Add bone to a collection'''
     
-    if bpy.app.version < (4, 0, 0):
-        return
-    
     collections = rig.data.collections
     if col_name in collections:
         col = rig.data.collections[col_name]
@@ -5028,12 +4975,6 @@ def add_bone_to_collection(rig, bone, col_name = 'MCH', visible = False):
     col.assign(bone)
     col.is_visible = visible
     
-def switch_layers(rig, bone, layer_indexes):
-    '''switch bone layers'''
-    if bpy.app.version >= (4, 0, 0):
-        return
-    bone.layers = [True if i in layer_indexes else False for i in range(32)]
-            
 def get_children(root, selected_bones):
     '''Get all the childrens within a selection chain'''
     children = []
@@ -5123,17 +5064,11 @@ def create_anim_data_action(rig, obj, action = None):
     anim_data = rig.animation_data_create() if rig.animation_data is None else rig.animation_data
 
     #Check if we are using the same action with a new slot or a new action
-    if action is None or not hasattr(anim_data, 'action_slot'):
+    if action is None:
         action = bpy.data.actions.new(name = 'Temp_Ctrls_' + name)
         
     anim_data.action = action
-    slot = anim_tools.add_slot_to_animdata(anim_data)
-
-    if slot:        
-        layer = action.layers.new('Temp_Ctrls') if not len(action.layers) else action.layers[0]
-
-        strip = layer.strips.new() if not len(layer.strips) else layer.strips[0]
-        strip.channelbags.new(slot)
+    animdata.channelbag_of(rig, action, ensure=True)
 
     return action
 
@@ -5264,7 +5199,6 @@ def add_pole_bone(self, context, rig, chain):
     chain.pole_bone_name = chain.pole_bone.name
     chain.pole_bone.select = True
 
-    switch_layers(rig, base_bone, [31])
     add_bone_to_collection(rig, base_bone)
     rig.data.collections['IK Ctrls'].unassign(base_bone)
     add_bone_to_collection(rig, chain.pole_bone, col_name = 'IK Ctrls', visible = True)
@@ -5477,12 +5411,8 @@ class TempIK(bpy.types.Operator):
                 ctrls[i+1].tail = ctrl.head
             context.view_layer.update()
 
-            switch_layers(rig, chain.ik_tip, [31])
             add_bone_to_collection(rig, chain.ik_tip)
             add_bone_to_collection(rig, chain.ik_ctrl, col_name = 'IK Ctrls', visible = True)
-            
-            # if bpy.app.version >= (4, 0, 0):
-            #     rig.data.collections['ORG'].is_visible = False
             
             ik_chains.append(chain)
             
@@ -5513,15 +5443,11 @@ class TempIK(bpy.types.Operator):
         ctrls = [rig.pose.bones[ctrlname] for ctrlname in ctrl_names]
         
         for chain in ik_chains:
-            if bpy.app.version < (4, 0, 0) : ctrl_group = add_ctrl_group(rig)
             setup_id = add_id(rig, 'TEMPIK')
             setup = 'TEMPIK'
             chain.setup_id = setup_id
             # Adding to the global setups ids
             setup_ids.add(setup_id)
-            
-            ctrl_group = add_ctrl_group(rig) if bpy.app.version < (4, 0, 0) else None
-            chain.ctrl_group = ctrl_group
             
             chain.bonenames_to_posebones(rig)
             
@@ -5594,7 +5520,6 @@ class TempIK(bpy.types.Operator):
                 chain.parent_name = chain.parent.name
                 #parent the base bone to the chain parent
                 rig.data.edit_bones[chain.base_bone_name].parent = chain.parent
-                switch_layers(rig, chain.parent, [31])
                 add_bone_to_collection(rig, chain.parent)
             else:
                 chain.parent = None

@@ -1,0 +1,29 @@
+schema_version = "1.0.0"
+
+id = "animtoolbox"
+version = "0.2.0"
+name = "AnimToolBox (CloudyTabzy Fork)"
+tagline = "A set of animation tools"
+maintainer = "CloudyTabzy"
+type = "add-on"
+
+tags = ["Animation", "Rigging"]
+
+blender_version_min = "5.0.0"
+
+# Fork of AnimToolBox by Tal Hershkovich, released under the same license.
+license = ["SPDX:GPL-2.0-or-later"]
+copyright = [
+  "2020-2025 Tal Hershkovich",
+  "2026 CloudyTabzy",
+]
+
+[build]
+paths_exclude_pattern = [
+  "__pycache__/",
+  "/.git/",
+  "/.gitignore",
+  "/.gitattributes",
+  "/tests/",
+  "*.zip",
+]

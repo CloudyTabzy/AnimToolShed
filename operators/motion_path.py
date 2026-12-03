@@ -23,7 +23,9 @@ import gpu
 from gpu_extras.batch import batch_for_shader
 import bpy_extras.view3d_utils
 from . import anim_tools
+from ..core import animdata
 import math
+import operator
 from mathutils import Vector
 from mathutils import Matrix
 from mathutils import Quaternion
@@ -32,6 +34,7 @@ import copy
 import bisect
 import traceback
 import json
+import ast
 import blf
 import inspect
 import time
@@ -547,7 +550,7 @@ def edit_motion_path_update(self, context, event):
             obj = context.view_layer.objects[obj_bonename[0]]
             # posebone = obj.pose.bones[obj_bonename[1]]
             path, array_len = get_fcu_path(context, self.posemode, obj, obj_bonename[1])
-            fcurves = anim_tools.get_fcurves_channelbag(obj, obj.animation_data.action)
+            fcurves = animdata.assigned_fcurves(obj)
 
             #if there is a keyframe then remove it
             if frame in key_frames:                 
@@ -1513,9 +1516,7 @@ def draw_motionpath_callback_px(self, context):
         else:
             shader = gpu.shader.from_builtin("POLYLINE_FLAT_COLOR")
 
-        #From 4.5 shaders are changed, probably because of Vulkan
-        shader_type = "FLAT_COLOR" if bpy.app.version < (4, 5, 0) else "POINT_FLAT_COLOR"
-        shader_points = gpu.shader.from_builtin(shader_type)
+        shader_points = gpu.shader.from_builtin("POINT_FLAT_COLOR")
 
         update_shaders()
 
@@ -1939,9 +1940,27 @@ def serialize_dict(data):
     return json.dumps(converted_data)
 
 def deserialize_dict(serialized):
-    """Convert the JSON string back into a dictionary, decoding tuple keys."""
-    converted_data = json.loads(serialized)
-    return {eval(key): value for key, value in converted_data.items()}
+    """Convert the JSON string back into a dictionary, decoding tuple keys.
+
+    The string comes from the blend file, so it is read as data only: a key
+    that is not an (object name, bone name) pair is dropped."""
+    try:
+        converted_data = json.loads(serialized)
+    except ValueError:
+        return {}
+    if not isinstance(converted_data, dict):
+        return {}
+    data = {}
+    for key, value in converted_data.items():
+        try:
+            key = ast.literal_eval(key)
+        except (ValueError, SyntaxError):
+            continue
+        if not (isinstance(key, tuple) and len(key) == 2 and all(isinstance(name, str) for name in key)):
+            continue
+        if isinstance(value, list):
+            data[key] = value
+    return data
 
 # @persistent
 def mp_value_update(scene, depsgraph):
@@ -2056,10 +2075,6 @@ class MotionPathOperator(bpy.types.Operator):
         undo = False
         handle_type = None
         interpolation = None
-        bpy.app.handlers.depsgraph_update_post.append(mp_value_update)
-        # bpy.app.handlers.frame_change_post.append(mp_frame_change)
-        bpy.app.handlers.undo_pre.append(mp_undo_update)
-        bpy.app.handlers.redo_pre.append(mp_redo_update)
         
         self.window = context.window        
         self.show_overlays = True
@@ -2122,7 +2137,11 @@ class MotionPathOperator(bpy.types.Operator):
 
         if not self.items:
             emp.motion_path = False
+            self.report({'INFO'}, 'The selection has no animation to draw a motion path for')
             return {'CANCELLED'}
+
+        #Only once it is certain that the tool starts
+        add_app_handlers()
 
         self.frame_range_type = emp.frame_range
 
@@ -2620,6 +2639,23 @@ def removed_selected_unknown_keyframes(self):
         for frame in removed_keyframes:
             self.bones_selected_keyframes[obj_bonename].remove(frame)
 
+def app_handlers():
+    '''The application handlers of a running motion path, with the list each one belongs to'''
+    handlers = bpy.app.handlers
+    return ((handlers.depsgraph_update_post, mp_value_update),
+            (handlers.undo_pre, mp_undo_update),
+            (handlers.redo_pre, mp_redo_update))
+
+def add_app_handlers():
+    for handler_list, handler in app_handlers():
+        if handler not in handler_list:
+            handler_list.append(handler)
+
+def remove_app_handlers():
+    for handler_list, handler in app_handlers():
+        while handler in handler_list:
+            handler_list.remove(handler)
+
 def quit_mp(self, context):
     
     # context.scene.emp.prop_edit = False
@@ -2636,17 +2672,15 @@ def quit_mp(self, context):
             del obj['atb_mp_name']
             if not self.posemode:
                 continue
-            bone = obj.pose.bones[bonename]
+            bone = obj.pose.bones.get(bonename)
+            if bone is None:
+                continue
             if 'atb_mp_name' in bone.keys():
                 del bone['atb_mp_name']
             if 'mp_cursor_offset' in bone.keys():
                 del bone['mp_cursor_offset']
                 
-    #remove dependecy handler
-    bpy.app.handlers.depsgraph_update_post.remove(mp_value_update)
-    # bpy.app.handlers.frame_change_post.remove(mp_frame_change)
-    bpy.app.handlers.redo_pre.remove(mp_redo_update)
-    bpy.app.handlers.undo_pre.remove(mp_undo_update)
+    remove_app_handlers()
     clear_frame_range_owner()
     clear_names_owner()
 
@@ -2760,7 +2794,6 @@ def get_frame_range(scene, obj):
     if emp.frame_range  == 'SCENE':
         frame_start = scene.frame_start if not scene.use_preview_range else scene.frame_preview_start
         frame_end = scene.frame_end if not scene.use_preview_range else scene.frame_preview_end
-        frame_end = version_frame_end(frame_end)
     elif emp.frame_range  == 'KEYS_ALL':
         frame_start = int(obj.animation_data.action.frame_range[0])
         frame_end = int(obj.animation_data.action.frame_range[1])
@@ -2921,12 +2954,6 @@ def mp_frame_range_change(self, context):
     
     return True
 
-def version_frame_end(frame_end):
-    '''Frame end for motion paths changed from version 4.1 in one frame'''
-    if bpy.app.version < (4, 1, 0):
-        frame_end += 1
-    return frame_end
-
 def update_mp_bones_keys(self, item, obj_bonename):
     '''Updating the list of motion path keyframes in a dictionary'''
 
@@ -3066,7 +3093,7 @@ def repeat_mp_difference(self, obj_bonename, repeat, difference, length, start, 
 def get_cyclic_modifiers(self, context, obj, obj_bonename):
 
     objname, bonename = obj_bonename
-    fcurves = anim_tools.get_fcurves_channelbag(obj, obj.animation_data.action)
+    fcurves = animdata.assigned_fcurves(obj)
     path, array_len = get_fcu_path(context, self.posemode, obj, bonename)
     
     modifiers = []
@@ -3106,7 +3133,7 @@ def update_mp_points(self, context, frames, included = None, key = None, coord_3
 
     def get_i_keyframe_and_modifiers():
         #get all the keyframes from all the arrays and check what is the last previous and next value
-        fcurves = anim_tools.get_fcurves_channelbag(obj, obj.animation_data.action)
+        fcurves = animdata.assigned_fcurves(obj)
         path, array_len = get_fcu_path(context, self.posemode, obj, bonename)
         
         #get all the cyclic modifiers
@@ -3281,7 +3308,6 @@ def update_mp_points(self, context, frames, included = None, key = None, coord_3
         #Temporarly change the frame range around the modified keyframes
         temp_start = min(frame_range) 
         temp_end = max(frame_range) #adding one frame to include the last frame in the calculation
-        temp_end = version_frame_end(temp_end)
         
         if temp_start < self.avz_frame_start[obj_bonename]:
             temp_start = self.avz_frame_start[obj_bonename]
@@ -3315,13 +3341,8 @@ def update_mp_points(self, context, frames, included = None, key = None, coord_3
         
         #start and end points
         # Need to add solution for negative points
-        if bpy.app.version < (4, 1, 0):
-            avz_mp.frame_end -= 1
         start_p = avz_mp.frame_start - self.avz_frame_start[obj_bonename]
-        end_p = avz_mp.frame_end - self.avz_frame_start[obj_bonename]
-        
-        if bpy.app.version >= (4, 1, 0) : 
-            end_p += 1
+        end_p = avz_mp.frame_end - self.avz_frame_start[obj_bonename] + 1
         if end_p > len(stored_bones_points[obj_bonename]):
             end_p = len(stored_bones_points[obj_bonename])
 
@@ -3455,7 +3476,7 @@ def get_mp_points(self, context, included = None):
                 obj = context.view_layer.objects[objname]
                 context.view_layer.objects.active = obj
                 if self.posemode:
-                    obj.data.bones[bonename].select = False
+                    obj.pose.bones[bonename].select = False
                 else:
                     obj.select_set(False)
 
@@ -3467,7 +3488,7 @@ def get_mp_points(self, context, included = None):
             obj = context.view_layer.objects[objname]
             context.view_layer.objects.active = obj
             if self.posemode:
-                obj.data.bones[bonename].select = True
+                obj.pose.bones[bonename].select = True
             else:
                 obj.select_set(True)
 
@@ -3483,7 +3504,7 @@ def get_mp_points(self, context, included = None):
         #blender also creates motion path per active object
         context.view_layer.objects.active = obj
         #Always using MANUAL because we are sampling every time separate chuncks
-        range_type = 'MANUAL' if bpy.app.version >= (4, 0, 0) else 'SCENE'
+        range_type = 'MANUAL'
 
         avz_mp = obj.pose.animation_visualization.motion_path if self.posemode else obj.animation_visualization.motion_path
         if avz_mp.use_camera_space_bake != emp.camera_space :
@@ -3531,7 +3552,7 @@ def get_mp_points(self, context, included = None):
                 objname, bonename = obj_bonename
                 obj = context.view_layer.objects[objname]
                 if self.posemode:
-                    obj.data.bones[bonename].select = True
+                    obj.pose.bones[bonename].select = True
                 else:
                     obj.select_set(True)
 
@@ -3542,7 +3563,7 @@ def get_mp_points(self, context, included = None):
             obj = context.view_layer.objects[objname]
             # context.view_layer.objects.active = obj
             if self.posemode:
-                obj.data.bones[bonename].select = False
+                obj.pose.bones[bonename].select = False
             else:
                 obj.select_set(False)
     
@@ -3771,7 +3792,7 @@ def update_mp_handle_types(self, context, handle_value):
     for obj_bonename, frames in self.bones_selected_keyframes.items():
         objname, bonename = obj_bonename
         obj = context.view_layer.objects[objname]
-        fcurves = anim_tools.get_fcurves_channelbag(obj, obj.animation_data.action)
+        fcurves = animdata.assigned_fcurves(obj)
         path, array_len = get_fcu_path(context, self.posemode, obj, bonename)
         
         for i in range(array_len):
@@ -3821,7 +3842,7 @@ def mp_update_keyframes(self, context, obj_bonename, frame_distance, key):
     objname, bonename = obj_bonename
     obj = context.view_layer.objects[objname]
     
-    fcurves = anim_tools.get_fcurves_channelbag(obj, obj.animation_data.action)
+    fcurves = animdata.assigned_fcurves(obj)
     path, array_len = get_fcu_path(context, self.posemode, obj, bonename)
     
     for i in range(array_len):
@@ -3981,7 +4002,9 @@ def get_handle_type(self, obj_bonename, frame, keys):
         
 def find_fcu_group(obj, path):
     '''find the fcurve group '''
-    fcurves_container = anim_tools.get_fcurves_container(obj, obj.animation_data.action)
+    fcurves_container = animdata.channelbag_of(obj, animdata.assigned_action(obj))
+    if fcurves_container is None:
+        return None
     for group in fcurves_container.groups:
         for channel in group.channels:
             if path == channel.data_path:
@@ -4020,7 +4043,7 @@ def add_layer_to_handles(obj, path, frame, handle_right_values, handle_left_valu
         if obj.animation_data.action_influence == 1 and obj.animation_data.action_blend_type == 'REPLACE':
             return handle_right_values, handle_left_values
         
-    blend_types = {'REPLACE' : '+', 'ADD' : '+', 'COMBINE' : '+', 'SUBTRACT' : '-', 'MULTIPLY' : '*'}
+    blend_types = {'REPLACE' : operator.add, 'ADD' : operator.add, 'COMBINE' : operator.add, 'SUBTRACT' : operator.sub, 'MULTIPLY' : operator.mul}
     value_add = Vector((0, 0, 0))
     handle_right_diff = Vector((0, 0, 0))
     handle_left_diff = Vector((0, 0, 0))
@@ -4031,7 +4054,7 @@ def add_layer_to_handles(obj, path, frame, handle_right_values, handle_left_valu
         for strip in track.strips:
             if strip.mute:
                 continue
-            fcurves = anim_tools.get_fcurves_channelbag(obj, strip.action)
+            fcurves = animdata.fcurves_of(obj, strip.action)
             for i in range(3):
                 fcu = fcurves.find(data_path = path, index = i)
                 if fcu is None:
@@ -4048,7 +4071,7 @@ def add_layer_to_handles(obj, path, frame, handle_right_values, handle_left_valu
                     
     #In case not in tweak mode and there is an action on top of all the tracks
     if not obj.animation_data.use_tweak_mode and obj.animation_data.action:
-        fcurves = anim_tools.get_fcurves_channelbag(obj, obj.animation_data.action)
+        fcurves = animdata.assigned_fcurves(obj)
         
         for i in range(3):
             fcu = fcurves.find(data_path = path, index = i)
@@ -4069,7 +4092,7 @@ def handles_add_to_value(value_add, fcu, frame, influence, blend_type, blend_typ
     if blend_type =='REPLACE':
         value_add = value_add * (1 - influence) + fcu.evaluate(frame) * influence
     else:
-        value_add = eval('value_add' + blend_types[blend_type] +' fcu.evaluate(frame)' + '*' + str(influence))
+        value_add = blend_types[blend_type](value_add, fcu.evaluate(frame) * influence)
             
     return value_add
 
@@ -4085,7 +4108,7 @@ def get_handles(self, context):
         obj = bpy.context.view_layer.objects[obj_bonename[0]]
         bone = obj.pose.bones[obj_bonename[1]] if self.posemode else obj
         path, array_len = get_fcu_path(context, self.posemode, obj, obj_bonename[1])
-        fcurves = anim_tools.get_fcurves_channelbag(obj, obj.animation_data.action)
+        fcurves = animdata.assigned_fcurves(obj)
 
         #get all the keyframes and handles in a dictionary with rounded frames as the keys
         # frame_keys = get_frame_keys(obj, fcurves, path, array_len, frames)
@@ -4518,7 +4541,7 @@ def get_bone_keyframes(bone, transform = 'location', property = 'co', bones_keys
     if obj.animation_data.action is None:
         return []
     
-    fcurves = anim_tools.get_fcurves_channelbag(obj, obj.animation_data.action)
+    fcurves = animdata.assigned_fcurves(obj)
 
     for i in range(array_len):
         fcu = fcurves.find(data_path = bone_path + transform, index = i)
@@ -4740,7 +4763,7 @@ def update_prop_callback(self, context):
         velocity_update = True
     
     self.update = True
-    self.area.tag_redraw()
+    anim_tools.redraw_areas(['VIEW_3D'])
 
 def check_velocity_update(self, context):
     global velocity_update
@@ -4873,6 +4896,14 @@ def register():
     bpy.types.Scene.emp = bpy.props.PointerProperty(type = EditableMotionPathSettings, override = {'LIBRARY_OVERRIDABLE'})
     
 def unregister():
+    #A motion path that is still running must not leave its handlers behind
+    remove_app_handlers()
+    dns = bpy.app.driver_namespace
+    for key in ('mp_dh', 'mp_df'):
+        if key in dns:
+            bpy.types.SpaceView3D.draw_handler_remove(dns.pop(key), 'WINDOW')
+    remove_draw_circle()
+
     from bpy.utils import unregister_class
     for cls in classes:
         unregister_class(cls)

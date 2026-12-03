@@ -1,3 +1,22 @@
+# ***** BEGIN GPL LICENSE BLOCK *****
+#
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the GNU General Public License
+# as published by the Free Software Foundation; either version 2
+# of the License, or (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software Foundation,
+# Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301, USA.
+#
+# ***** END GPL LICENCE BLOCK *****
+
 import bpy
 import blf
 import numpy as np
@@ -11,49 +30,14 @@ from . import motion_path
 from . import temp_ctrls
 # import time
 from bpy.app.handlers import persistent
-from bpy_extras import anim_utils
+from ..core import animdata
+from ..core import idprops
+from ..core import selection
 
 # import gpu
 from gpu_extras.batch import batch_for_shader
 # import bpy_extras
 #from bpy_extras.view3d_utils import location_3d_to_region_2d
-
-def sort_selection(new_selection, selected_items, active_item):
-    
-    if not selected_items:
-        return new_selection
-    
-    if len(new_selection) < len(selected_items):
-        new_bones = set(selected_items) - set(new_selection)
-        new_selection += list(new_bones)
-    elif len(new_selection) > len(selected_items):
-        new_bones = set(new_selection) - set(selected_items)
-        for bone in new_bones:
-            new_selection.remove(bone)
-    elif set(new_selection) != set(selected_items):
-        new_selection = selected_items
-
-    if active_item in new_selection[:-1]:
-        new_selection.remove(active_item)
-        new_selection.append(active_item)
-    
-    return new_selection
-
-@persistent
-def selection_order(self, context):
-    
-    global bone_selection, obj_selection
-    
-    if 'bone_selection' not in globals():
-        bone_selection = []
-    if 'obj_selection' not in globals():
-        obj_selection = []
-    
-    selected_pose_bones = bpy.context.selected_pose_bones
-    selected_objects = bpy.context.selected_objects
-    
-    bone_selection = sort_selection(bone_selection, selected_pose_bones, bpy.context.active_pose_bone)
-    obj_selection = sort_selection(obj_selection, selected_objects, bpy.context.active_object)
 
 def asset_shelf_height(context):
     '''Get the height of the asset shelf to always draw notification on top of it'''
@@ -194,8 +178,8 @@ class Markers_Retimer(bpy.types.Operator):
                             if strip.mute:
                                 continue
                             # actions.add(strip.action)
-                            all_fcurves.add(get_fcurves_channelbag(obj, strip.action))
-                fcurves = get_fcurves_channelbag(obj, obj.animation_data.action)
+                            all_fcurves.add(animdata.fcurves_of(obj, strip.action))
+                fcurves = animdata.assigned_fcurves(obj)
                 if fcurves not in all_fcurves:
                     all_fcurves.add(fcurves)
                     # actions.add(obj.animation_data.action)
@@ -358,38 +342,50 @@ class Markers_Retimer(bpy.types.Operator):
                 self.report({'ERROR'}, str(e) + '. Quitting RetimerMarkers')
                 return {'CANCELLED'}
      
+class MarkerRange:
+    '''The two markers of an interactive frame range.
+
+    The markers are found by name whenever they are needed, because a
+    reference to a marker does not survive an undo or a removed marker.'''
+
+    frame_start_marker_name = "Frame_Start"
+    frame_end_marker_name = "Frame_End"
+
+    @property
+    def frame_start_marker(self):
+        return bpy.context.scene.timeline_markers.get(self.frame_start_marker_name)
+
+    @property
+    def frame_end_marker(self):
+        return bpy.context.scene.timeline_markers.get(self.frame_end_marker_name)
+
+    def remove_markers(self, scene):
+        for marker in (self.frame_start_marker, self.frame_end_marker):
+            if marker is not None:
+                scene.timeline_markers.remove(marker)
+
 def init_frame_start_marker(self, scene, name = "Frame_Start"):
     '''Create the start frame marker'''
-    self.frame_start_marker = scene.timeline_markers.new(name, frame = self.frame_start)
-    self.frame_start_marker[ "Frame_Start"] = True
-    self.frame_start_marker.select = False
-    self.frame_start_marker_name = name
+    marker = scene.timeline_markers.new(name, frame = self.frame_start)
+    marker.select = False
+    self.frame_start_marker_name = marker.name
     
 def init_frame_end_marker(self, scene, name = "Frame_End"):
-    '''Create the start frame marker'''
-    self.frame_end_marker = scene.timeline_markers.new(name, frame = self.frame_end)
-    self.frame_end_marker["Frame_End"] = True
-    self.frame_end_marker.select = False
-    self.frame_end_marker_name = name
+    '''Create the end frame marker'''
+    marker = scene.timeline_markers.new(name, frame = self.frame_end)
+    marker.select = False
+    self.frame_end_marker_name = marker.name
     
 def check_removed_markers(self, scene):
-    #check if markers are gone in case of undo or if removed
-    
-    markers = [marker for marker in scene.timeline_markers]  
-    if self.frame_end_marker not in markers or self.frame_start_marker not in markers:
-        start_marker = next((marker for marker in scene.timeline_markers if marker.name == self.frame_start_marker_name), None) #and 'Frame_Start' in marker
-        end_marker = next((marker for marker in scene.timeline_markers if marker.name == self.frame_end_marker_name), None) # and 'Frame_End' in marker
-        if start_marker is not None:
-            self.frame_start_marker = start_marker
-        else:
-            init_frame_start_marker(self, scene, self.frame_start_marker_name)
-        if end_marker is not None:
-            self.frame_end_marker = end_marker
-        else:
-            init_frame_end_marker(self, scene, self.frame_end_marker_name)
-        return True
-    else:
-        return False
+    '''Create the markers again if they are gone, in case of undo or if they were removed'''
+    removed = False
+    if self.frame_start_marker is None:
+        init_frame_start_marker(self, scene, self.frame_start_marker_name)
+        removed = True
+    if self.frame_end_marker is None:
+        init_frame_end_marker(self, scene, self.frame_end_marker_name)
+        removed = True
+    return removed
 
 def update_frame_range_markers(self, scene, frame_start, frame_end):
     #update the frame range using marker only if it was changed both from the scene frame range and the operator frame range properties
@@ -414,7 +410,7 @@ def update_frame_range_markers(self, scene, frame_start, frame_end):
         
     return False
     
-class Markers_FrameRange(bpy.types.Operator):
+class Markers_FrameRange(MarkerRange, bpy.types.Operator):
     """Create Markers for an interactive frame range"""
     bl_idname = "anim.markers_framerange"
     bl_label = "Markers_Framerange"
@@ -425,8 +421,7 @@ class Markers_FrameRange(bpy.types.Operator):
         
     def execute(self, context):
         context.scene.animtoolbox.marker_frame_range = False
-        context.scene.timeline_markers.remove(self.frame_start_marker)
-        context.scene.timeline_markers.remove(self.frame_end_marker)
+        self.remove_markers(context.scene)
         return {'FINISHED'}
     
     def invoke(self, context, event):
@@ -490,7 +485,7 @@ class Markers_FrameRange(bpy.types.Operator):
 
         return {'PASS_THROUGH'} 
 
-class Markers_BakeRange(bpy.types.Operator):
+class Markers_BakeRange(MarkerRange, bpy.types.Operator):
     """Create Markers for an interactive bake frame range"""
     bl_idname = "anim.markers_bakerange"
     bl_label = "Markers_Bakerange"
@@ -501,8 +496,7 @@ class Markers_BakeRange(bpy.types.Operator):
       
     def execute(self, context):
         context.scene.animtoolbox.bake_frame_range = False
-        context.scene.timeline_markers.remove(self.frame_start_marker)
-        context.scene.timeline_markers.remove(self.frame_end_marker)
+        self.remove_markers(context.scene)
         return {'FINISHED'}
     
     def invoke(self, context, event):
@@ -587,15 +581,15 @@ def cursor_change_post(self, context):
 def cursor_change_pre(self, context):
     '''Depsgraph Handler to update cursor matrix if it was changed'''
     context = bpy.context
-    global cursor_matrix, bone_selection, obj_selection, last_matrices
+    global cursor_matrix, last_matrices
 
     #check if selection was changed    
     if context.selected_pose_bones:
         selected_items = context.selected_pose_bones
-        item_selection = bone_selection
+        item_selection = selection.tracked_bones()
     else:
         selected_items = context.selected_objects
-        item_selection = obj_selection
+        item_selection = selection.tracked_objects()
         
     if set(selected_items) != set(item_selection):
         if len(selected_items) > 1 or len(selected_items) < len(item_selection):
@@ -648,7 +642,9 @@ def update_cursor_matrix(context):
             item_matrix = item.matrix_world
     
     #apply the new cursor position based on previous cursor
-    relative_matrix = Matrix(item['relative_cursor'])
+    relative_matrix = idprops.read_matrix(item, 'relative_cursor')
+    if relative_matrix is None:
+        return
     cursor.matrix = item_matrix  @ relative_matrix.inverted()
     cursor_matrix = cursor.matrix
     
@@ -679,16 +675,16 @@ def assign_relative_matrix(context, items, prop = 'relative_cursor'):
 
 def assign_relative_cursor_prop(context):
     '''Updating the matrix property of the cursor distance on the bone'''
-    global last_matrices, bone_selection, obj_selection
+    global last_matrices
     
     last_matrices = []
     
     if context.selected_pose_bones:
         selected_items = context.selected_pose_bones
-        item_selection = bone_selection
+        item_selection = selection.tracked_bones()
     else:
         selected_items = context.selected_objects
-        item_selection = obj_selection
+        item_selection = selection.tracked_objects()
         
     # cursor_matrix = context.scene.cursor.matrix
     #Assigning the Matrix property
@@ -798,12 +794,9 @@ def keyframes_offset_slider(self, context):
     '''interactive slider offsets keyframes and adds a property'''
     if context.selected_objects is None:
         return
-    global bone_selection, obj_selection
     frame_offset = init_frame_offset = self.keyframes_offset
-    # for obj in context.selected_objects:
-    for obj in obj_selection:
-        if obj is None:
-            continue
+    bone_selection = selection.ordered_bones(context)
+    for obj in selection.ordered_objects(context):
         # if obj.mode == 'POSE':
         #     continue
         if obj.animation_data is None:
@@ -819,8 +812,8 @@ def keyframes_offset_slider(self, context):
             continue
         
         frame_offset_bone = init_frame_offset
-        for bone in bone_selection: #context.selected_pose_bones
-            if bone.name not in obj.pose.bones:
+        for bone in bone_selection:
+            if bone.id_data != obj:
                 continue
             #add the offset property to the bone
             if 'keyframes_offset' not in bone:
@@ -847,7 +840,7 @@ def remove_offset_property(context):
 
 def add_offset(obj, offset, prev_offset, bone_id = None):
 
-    fcurves = get_fcurves_channelbag(obj, obj.animation_data.action)
+    fcurves = animdata.assigned_fcurves(obj)
 
     for fcu in fcurves:
         if bone_id is not None:
@@ -895,7 +888,7 @@ def get_locked_fcus(obj, locked_fcus = None):
             return locked_fcus
         if not obj.animation_data.action:
             return locked_fcus
-        fcurves = get_fcurves_channelbag(obj, obj.animation_data.action)
+        fcurves = animdata.assigned_fcurves(obj)
         locked_fcus = {(fcu.data_path, fcu.array_index) for fcu in fcurves if fcu.lock}
         return locked_fcus
 
@@ -932,7 +925,7 @@ def get_fcu_inbetweens(bone, frame, fcu_inbetweens, inbetweens):
           
     transforms = ['location', rot_channel, 'scale']
 
-    fcurves = get_fcurves_channelbag(obj, obj.animation_data.action)
+    fcurves = animdata.assigned_fcurves(obj)
         
     #insert keyframe only to channels that are not excluded
     location, rotation, scale = bone.matrix_basis.decompose()
@@ -975,48 +968,41 @@ def is_writable(drv, attr):
 def add_inbetween_key(self, context):
     '''Adding a Breakdown keyframe that works also in Layers'''
     obj = context.object
-    #anim_data = anim_data_type(obj)
-    anim_data = obj.animation_data
-    if anim_data is None:
+    if obj is None:
+        self['inbetweener'] = 0.0
         return
-    if anim_data.action is None:
-        return
-    #strip = anim_data.nla_tracks[obj.als.layer_index].strips[0]
-    #frame = round(bake_ops.frame_evaluation(context.scene.frame_current, strip), 3)
     frame = context.scene.frame_current
     if obj.mode == 'POSE':
-        paths = [bone.path_from_id() for bone in context.selected_pose_bones]
+        paths = [bone.path_from_id() for bone in context.selected_pose_bones or []]
 
-    fcurves = get_fcurves_channelbag(obj, anim_data.action)
-    for fcu in fcurves:
+    for fcu in animdata.assigned_fcurves(obj):
         #filter selected bones
         if obj.mode == 'POSE': #apply only to selected bones
-            #if obj.als.only_selected_bones:
             if fcu.data_path.split('].')[0]+']' not in paths:
                 continue
         if filter_properties(context.scene.animtoolbox, fcu):
             continue
-        #get the last previous key
-        for keyframe in fcu.keyframe_points:
-            if round(keyframe.co[0], 3) > frame:
-                key_after = keyframe
+        #Find the values of the keys around the current frame, and a key that is already on it.
+        #Only values and an index are kept: adding a key reallocates the keyframe points.
+        value_before = value_after = index_on_frame = None
+        for index, keyframe in enumerate(fcu.keyframe_points):
+            key_frame = round(keyframe.co[0], 3)
+            if key_frame > frame:
+                value_after = keyframe.co[1]
                 break
-            elif round(keyframe.co[0], 3) < frame:
-                key_before = keyframe
+            elif key_frame < frame:
+                value_before = keyframe.co[1]
             else:
-                key_added = keyframe
+                index_on_frame = index
             
-        if 'key_after' not in locals() or 'key_before' not in locals():
+        if value_before is None or value_after is None:
             continue
-        if 'key_added' not in locals():
-            fcu.keyframe_points.add(1)
-            key_added = fcu.keyframe_points[-1]
-        value = key_before.co[1] + (key_after.co[1] - key_before.co[1]) * (self.inbetweener + 1)*0.5
-        key_added.co = (frame, value)
+        value = value_before + (value_after - value_before) * (self.inbetweener + 1)*0.5
+        if index_on_frame is None:
+            fcu.keyframe_points.insert(frame, value)
+        else:
+            fcu.keyframe_points[index_on_frame].co_ui = (frame, value)
         fcu.update()
-        del key_after
-        del key_before
-        del key_added
         
     self['inbetweener'] = 0.0   
     
@@ -1153,7 +1139,7 @@ class InbetweenWorldMatrix(bpy.types.Operator):
             
             bone = None
             
-            fcurves = get_fcurves_channelbag(obj, action)
+            fcurves = animdata.fcurves_of(obj, action)
             for fcu in fcurves:
                 #filter selected bones
                 if obj.mode == 'POSE': #apply only to selected bones
@@ -1232,6 +1218,11 @@ class InbetweenWorldMatrix(bpy.types.Operator):
         return {'PASS_THROUGH'}
     
 def find_mirror_bone(bone):
+    #Blender's own naming rules first: suffixes and prefixes such as .L, _R, Left, right
+    flipped_name = bpy.utils.flip_name(bone.name)
+    if flipped_name != bone.name and flipped_name in bone.id_data.pose.bones:
+        return bone.id_data.pose.bones[flipped_name]
+
     digit = ''
     name = bone.name
     #find if there is a digit number in the end of the name and separate it
@@ -1283,9 +1274,8 @@ class BlendToMirroModal(bpy.types.Operator):
         self.stop = False
         self.ui = context.window_manager.atb_ui
         context.window_manager.atb_ui['is_dragging'] = True
-        #assign the initial matrix to each bone
-        for bone in context.selected_pose_bones:
-            bone['matrix'] = bone.matrix_basis
+        #keep the initial matrix of each bone, by object and bone name
+        self.start_matrices = {(bone.id_data.name, bone.name) : bone.matrix_basis.copy() for bone in context.selected_pose_bones or []}
         context.window_manager.modal_handler_add(self)
         return {'RUNNING_MODAL'}
     
@@ -1294,11 +1284,9 @@ class BlendToMirroModal(bpy.types.Operator):
         #finishing after release
         if self.stop:
             context.window_manager.atb_ui['is_dragging'] = False
-            for bone in context.selected_pose_bones:
+            for bone in context.selected_pose_bones or []:
                 if scene.tool_settings.use_keyframe_insert_auto:
                     add_keyframe(bone)
-                if 'matrix' in bone:
-                    del bone['matrix']
             self.ui['blend_mirror'] = 0
             redraw_areas(['PROPERTIES'])
             #modal is being cancelled because of undo issue with the modal running through the property
@@ -1307,14 +1295,15 @@ class BlendToMirroModal(bpy.types.Operator):
         if event.value == 'RELEASE':  # Stop the modal on next frame. Don't block the event since we want to exit the field dragging
             self.stop = True
             
-        for bone in context.selected_pose_bones:
+        for bone in context.selected_pose_bones or []:
+            start_matrix = self.start_matrices.get((bone.id_data.name, bone.name))
             mirror_bone = find_mirror_bone(bone)
-            if mirror_bone is None:
+            if mirror_bone is None or start_matrix is None:
                 continue
             mirror_bone_matrix = mirror_bone.matrix_basis.copy()
             mirror_plane = Matrix.Scale(-1, 4, (1, 0, 0))
             mirrored_matrix = mirror_plane @ mirror_bone_matrix @ mirror_plane
-            matrix = Matrix(bone['matrix']).lerp(mirrored_matrix, self.ui.blend_mirror)
+            matrix = start_matrix.lerp(mirrored_matrix, self.ui.blend_mirror)
             matrix = filter_matrix_properties(context, bone.matrix_basis, matrix)
             bone.matrix_basis = matrix
         
@@ -1356,7 +1345,7 @@ class SelectKeyframesOffset(bpy.types.Operator):
                     if 'keyframes_offset' in bone:
                         #check if there are bones with an offset
                         posemode = True
-                        obj.data.bones[bone.name].select = True
+                        bone.select = True
                 if posemode and obj.mode != 'POSE':
                     context.view_layer.objects.active = obj
                     bpy.ops.object.mode_set(mode = 'POSE')
@@ -1370,7 +1359,7 @@ def get_frame_range(context, obj):
 
         if obj.mode == 'POSE':
             bones_paths = [bone.path_from_id() for bone in context.selected_pose_bones if bone.name in obj.pose.bones]
-        fcurves = get_fcurves_channelbag(obj, obj.animation_data.action)
+        fcurves = animdata.assigned_fcurves(obj)
 
         for fcu in fcurves:
             path = fcu.data_path.split('"].')[0] + '"]'
@@ -1493,10 +1482,42 @@ def update_notification(self, context, event, esc = False, fade_out = True):
 def compatible_rotation(bone, bones_prevrot):
     '''Make sure the bone is not flipping and is compatible with previous frame rotation'''
     rotation_channel = rot_mode_to_channel(bone.rotation_mode)
+    if rotation_channel == 'rotation_axis_angle':
+        return
     if bone in bones_prevrot:
         rot = getattr(bone, rotation_channel)
         rot.make_compatible(bones_prevrot[bone])
     bones_prevrot[bone] = getattr(bone, rotation_channel).copy()
+
+class MatrixClipboard:
+    '''What the copy operators keep for the paste operators.
+
+    Only names and matrices are stored, never bones or objects, so the
+    clipboard stays valid after an undo or when the scene changes.'''
+
+    def __init__(self):
+        self.clear_world()
+        self.clear_relative()
+
+    def clear_world(self):
+        self.world = None           # matrix for items that were not copied themselves
+        self.world_items = {}       # {object name: matrix} or {object name: {bone name: matrix}}
+
+    def clear_relative(self):
+        self.relative = None        # distance for items that were not copied themselves
+        self.relative_items = {}    # {object name: matrix} or {object name: {bone name: matrix}}
+        self.source_name = None     # the active bone or object the distances are measured from
+        self.source_rig_name = None # the armature of the source bone, None when the source is an object
+
+    @staticmethod
+    def find(items, obj_name, bone_name = None):
+        '''The matrix stored for an object or one of its bones, or None'''
+        stored = items.get(obj_name)
+        if isinstance(stored, dict):
+            return stored.get(bone_name)
+        return stored if bone_name is None else None
+
+clipboard = MatrixClipboard()
 
 class CopyMatrix(bpy.types.Operator):
     """Copy the matrix of the selection and store it"""
@@ -1522,14 +1543,7 @@ class CopyMatrix(bpy.types.Operator):
         return return_modal
             
     def execute(self, context):
-        obj = context.object
-        global matrix, objs_matrix
-        if 'matrix' in globals():
-            del matrix
-        if 'objs_matrix' in globals():
-            del objs_matrix
-             
-        objs_matrix = dict()
+        clipboard.clear_world()
         
         for obj in context.selected_objects:
             if obj.mode == 'POSE':
@@ -1540,18 +1554,15 @@ class CopyMatrix(bpy.types.Operator):
                         continue
 
                     bone_matrix = obj.matrix_world @ bone.matrix.copy()
-                    
-                    if obj.name in objs_matrix:
-                        objs_matrix[obj.name].update({bone.name : bone_matrix})
-                    else:
-                        objs_matrix.update({obj.name : {bone.name : bone_matrix}})
+                    clipboard.world_items.setdefault(obj.name, dict())[bone.name] = bone_matrix
                         
-                    if bone == context.active_pose_bone:
-                        matrix = bone_matrix
+                    #the active bone is pasted to bones that were not copied; any bone will do when the active one is not selected
+                    if bone == context.active_pose_bone or clipboard.world is None:
+                        clipboard.world = bone_matrix
                 
             else:
-                matrix = obj.matrix_world.copy()
-                objs_matrix.update({obj.name : matrix})
+                clipboard.world = obj.matrix_world.copy()
+                clipboard.world_items[obj.name] = clipboard.world
 
         return {'FINISHED'}
 
@@ -1566,14 +1577,13 @@ class PasteMatrix(bpy.types.Operator):
         return context.object is not None
     
     def execute(self, context):
-        #obj = context.object
-        global matrix, objs_matrix
-        if 'matrix' not in globals():
+        matrix = clipboard.world
+        if matrix is None:
+            self.report({'INFO'}, 'Copy a matrix first')
             return {'CANCELLED'}
         scene = context.scene
         frame_current_final = scene.frame_current_final
         
-        bones_matrices = dict()
         bones_prevrot = dict()
         constrained = set()
         #constraint evaluation is
@@ -1602,11 +1612,13 @@ class PasteMatrix(bpy.types.Operator):
                 scene.frame_set(int(frame), subframe = frame % 1)
                 if obj.mode == 'POSE':
                     #first get all the bones and matrices before writing back
+                    bones_matrices = dict()
                     for bone in context.selected_pose_bones:
-                        matrix_copied = matrix
-                        if bone.id_data.name in objs_matrix:
-                            if bone.name in objs_matrix[bone.id_data.name]:
-                                matrix_copied = objs_matrix[bone.id_data.name][bone.name]
+                        if bone.id_data != obj:
+                            continue
+                        matrix_copied = clipboard.find(clipboard.world_items, obj.name, bone.name)
+                        if matrix_copied is None:
+                            matrix_copied = matrix
                         
                         matrix_copied = obj.matrix_world.inverted() @ matrix_copied
                         #Store the matrices for each bone that will use it
@@ -1686,36 +1698,24 @@ class CopyRelativeMatrix(bpy.types.Operator):
         return return_modal
     
     def execute(self, context):
-        # obj = context.object
-        global objs_matrix_dist, matrix_dist, source_active_name, source_rig_name
-        if 'matrix_dist' in globals():
-            del matrix_dist
-        if 'source_active_name' in globals():
-            del source_active_name
-        if 'source_rig_name' in globals():
-            del source_rig_name
-        if 'objs_matrix_dist' in globals():
-            del objs_matrix_dist
-        
-        #create a dictionary for all the realtive distance of the bones and objects
-        objs_matrix_dist = dict()
+        clipboard.clear_relative()
         
         #get the source bone or object
         if context.active_pose_bone:
             source_active = context.active_pose_bone
-            source_rig_name = source_active.id_data.name
+            clipboard.source_rig_name = source_active.id_data.name
             source_matrix = source_active.matrix            
         else:
             source_active = context.active_object
             source_matrix = source_active.matrix_world
 
-        source_active_name = source_active.name
+        clipboard.source_name = source_active.name
         
         for obj in context.selected_objects:
             if obj.type == 'ARMATURE':
                 #Get the distance from the selected bones
                 for bone_relative in obj.pose.bones:
-                    if not bone_relative.bone.select:
+                    if not bone_relative.select:
                         continue
                     if bone_relative == source_active:
                         continue
@@ -1727,17 +1727,16 @@ class CopyRelativeMatrix(bpy.types.Operator):
                         
                     matrix_dist = source_matrix.inverted() @ rig_offset @ bone_relative.matrix
 
-                    #store each bone matrix distance in a dictionary
-                    if obj.name in objs_matrix_dist:
-                        objs_matrix_dist[obj.name].update({bone_relative.name : matrix_dist})
-                    else:
-                        objs_matrix_dist.update({obj.name : {bone_relative.name : matrix_dist}})
+                    #store each bone matrix distance by object and bone name
+                    clipboard.relative = matrix_dist
+                    clipboard.relative_items.setdefault(obj.name, dict())[bone_relative.name] = matrix_dist
 
             else:
                 if obj == source_active:
                     continue  
                 matrix_dist = source_matrix.inverted() @ obj.matrix_world
-                objs_matrix_dist.update({obj.name : matrix_dist})
+                clipboard.relative = matrix_dist
+                clipboard.relative_items[obj.name] = matrix_dist
     
         return {'FINISHED'}
 
@@ -1773,8 +1772,10 @@ def reverse_constraint_offset(item_matrix, matrix_copied):
 
     return matrix_copied
 
-def reverse_childof_constraint(source, matrix_source, constrained = set()):
+def reverse_childof_constraint(source, matrix_source, constrained = None):
     
+    if constrained is None:
+        constrained = set()
     obj = source.id_data
     if not len(source.constraints):
         return matrix_source #@ obj.matrix_world.inverted()
@@ -1844,7 +1845,7 @@ def reorder_bones_matrices(bones_matrices, constrained):
 
     return re_bones_matrices
 
-def paste_bone_matrix(bone, matrix_copied, constrained, bones = {}, x_filter = True):
+def paste_bone_matrix(bone, matrix_copied, constrained, bones = (), x_filter = True):
     #running again separatly in case the bones are in a hierarchy and influencing each other
     # for bone, matrix_copied in bones_matrices.items():
     # Determine whether to use bone.matrix or bone.matrix_world
@@ -1898,35 +1899,34 @@ class PasteRelativeMatrix(bpy.types.Operator):
         obj = context.object
         scene = context.scene
         frame_current = scene.frame_current
-        global objs_matrix_dist, matrix_dist, source_active_name, source_rig_name
-        if 'objs_matrix_dist' not in globals():
+        matrix_dist = clipboard.relative
+        if matrix_dist is None or clipboard.source_name is None:
+            self.report({'INFO'}, 'Copy a relative matrix first')
             return {'CANCELLED'}
         
         source_rig = None
         source_bone = None
         source_obj = None
-        bones_matrices = dict()
         # Store previous rotations to be compared and avoid flips
         bones_prevrot = dict()
         constrained = set()
         #get the source matrix
-        if 'source_rig_name' in globals():
-            if source_rig_name in bpy.data.objects:
-                source_rig = bpy.data.objects[source_rig_name]
-                source_obj = source_rig
-                source_bone = source_rig.pose.bones[source_active_name]
-                #Get the current matrix of the source bone
-                matrix_source = source_bone.matrix
-
-        elif 'source_active_name' in globals():
-            if source_active_name in bpy.data.objects:
-                source_obj = bpy.data.objects[source_active_name]
-                matrix_source = source_obj.matrix_world
+        if clipboard.source_rig_name is not None:
+            source_rig = bpy.data.objects.get(clipboard.source_rig_name)
+            if source_rig is not None and source_rig.pose is not None:
+                source_bone = source_rig.pose.bones.get(clipboard.source_name)
+            if source_bone is None:
+                self.report({'INFO'}, 'The bone the matrix was copied from is gone')
+                return {'CANCELLED'}
+            source_obj = source_rig
+            #Get the current matrix of the source bone
+            matrix_source = source_bone.matrix
         else:
-            return {'CANCELLED'}
-        
-        if source_obj is None and source_rig is None:
-            return {'CANCELLED'}
+            source_obj = bpy.data.objects.get(clipboard.source_name)
+            if source_obj is None:
+                self.report({'INFO'}, 'The object the matrix was copied from is gone')
+                return {'CANCELLED'}
+            matrix_source = source_obj.matrix_world
             
         for obj in context.selected_objects:
             #if the source object was in object mode during copy and now it's pose mode then quit
@@ -1939,6 +1939,7 @@ class PasteRelativeMatrix(bpy.types.Operator):
             for frame in sorted(frame_range+inbetweens):
                 scene.frame_set(int(frame))
                 if obj.mode == 'POSE':
+                    bones_matrices = dict()
                     for bone in context.selected_pose_bones:
                         if bone.id_data != obj:
                             continue
@@ -1946,11 +1947,10 @@ class PasteRelativeMatrix(bpy.types.Operator):
                         if bone == source_bone:
                             continue
                                                 
-                        bone_matrix_dist = matrix_dist
                         #get the matrix from the bone itself
-                        if bone.id_data.name in objs_matrix_dist:
-                            if bone.name in objs_matrix_dist[bone.id_data.name]:
-                                bone_matrix_dist = objs_matrix_dist[bone.id_data.name][bone.name]
+                        bone_matrix_dist = clipboard.find(clipboard.relative_items, obj.name, bone.name)
+                        if bone_matrix_dist is None:
+                            bone_matrix_dist = matrix_dist
                         
                         #Adding the offset from the armature transform both for the active and relative
                         #If it's the same Armature it will cancel each other
@@ -1975,17 +1975,15 @@ class PasteRelativeMatrix(bpy.types.Operator):
                 else:
                     target = obj
                     #check that the selected obj is not the source object
-                    if source_active_name in bpy.data.objects and 'source_rig_name' not in globals():
-                        if target == bpy.data.objects[source_active_name]:
-                            continue
+                    if source_rig is None and target == source_obj:
+                        continue
 
-                    if obj.name in objs_matrix_dist:
-                        obj_matrix_dist = objs_matrix_dist[obj.name]
-                    else:
+                    obj_matrix_dist = clipboard.find(clipboard.relative_items, obj.name)
+                    if obj_matrix_dist is None:
                         obj_matrix_dist = matrix_dist
                         
                     matrix_new = matrix_source @ obj_matrix_dist
-                    matrix_new = reverse_childof_constraint(target, matrix_new)
+                    matrix_new = reverse_childof_constraint(target, matrix_new, constrained)
                     if target not in constrained:
                         matrix_new = filter_matrix_properties(context, target.matrix_world, matrix_new)
                     target.matrix_world = matrix_new
@@ -2050,10 +2048,9 @@ def sharekeys_add_missing_fcurves(obj, attr_index, fcurves):
             group = 'Object Transforms' if attr in transformations else ''
             path = attr
             
-        action = obj.id_data.animation_data.action
-
-        #Get the container, either action of channelbag because of adding groups
-        fcurves_container = get_fcurves_container(obj, action)
+        #The channelbag that holds the F-curves of the object the bone belongs to
+        owner = obj.id_data
+        fcurves_container = animdata.channelbag_of(owner, animdata.assigned_action(owner), ensure=True)
 
         if 'rotation' in attr:
             #converting the rotation depending on the rotation mode
@@ -2067,15 +2064,14 @@ def sharekeys_add_missing_fcurves(obj, attr_index, fcurves):
                 continue
             elif rot != 'rotation_euler' and (path, 3) not in datapaths_arrays:
                 #adding an extra curve for quaternion or axis_angle
-                extra_fcu = fcurves_container.fcurves.new(data_path = path, index = 3, action_group = group)
+                extra_fcu = fcurves_container.fcurves.new(data_path = path, index = 3, group_name = group)
                 fcurves.append(extra_fcu)
                 datapaths_arrays.add((extra_fcu.data_path, extra_fcu.array_index))
         
         if (path, index) in datapaths_arrays:
             continue
         
-        fcu = fcurves_container.fcurves.new(data_path = path, index = index)
-        add_group_to_fcurve(obj.id_data, fcu, group)
+        fcu = fcurves_container.fcurves.new(data_path = path, index = index, group_name = group)
         fcurves.append(fcu)
         datapaths_arrays.add((fcu.data_path, fcu.array_index))
         
@@ -2140,17 +2136,10 @@ class ShareKeys(bpy.types.Operator):
     def poll(cls, context):
         return context.object is not None
     
-    def add_slot(self, obj, action):
-        '''can be replaced with add_slot_to_animdata(anim_data)'''
-
-        slot = add_action_slot(obj, action)
-        if hasattr(obj.animation_data, 'action_slot'):
-            obj.animation_data.action_slot = slot
-    
     def get_fcurves_set(self, obj_actions):
         fcurves = set()
         for obj, action in obj_actions.items():
-            fcurves = fcurves.union(set(get_fcurves_channelbag(obj, action)))
+            fcurves = fcurves.union(set(animdata.fcurves_of(obj, action)))
         return fcurves
     
     def add_get_action(self, obj):
@@ -2158,12 +2147,9 @@ class ShareKeys(bpy.types.Operator):
         if obj.animation_data is None:
             obj.animation_data_create()
         if obj.animation_data.action is None:
-            action_data = bpy.data.actions.new(obj.data.name)
-            obj.animation_data.action = action_data
-            action = obj.animation_data.action
-            self.add_slot(obj, action)
-        else:
-            action = obj.animation_data.action
+            obj.animation_data.action = bpy.data.actions.new(obj.name)
+        action = obj.animation_data.action
+        animdata.ensure_slot(obj, action)
 
         return action
 
@@ -2177,7 +2163,7 @@ class ShareKeys(bpy.types.Operator):
         selected_bones = context.selected_pose_bones
         if selected_bones:
             objs = {bone.id_data for bone in selected_bones}
-            obj_actions = {obj : obj.animation_data.action for obj in objs if obj.animation_data is not None}
+            obj_actions = {obj : animdata.assigned_action(obj) for obj in objs}
             #get the fcurves from the bones
             fcurves = self.get_fcurves_set(obj_actions)
 
@@ -2189,16 +2175,15 @@ class ShareKeys(bpy.types.Operator):
                 continue
             #if there is no animation data or an action then create it
             action = self.add_get_action(obj)
-            fcurves = get_fcurves_channelbag(obj, action)
+            fcurves = animdata.fcurves_of(obj, action)
             frames, attr_index_obj = get_fcurves_frames([obj], fcurves, all_fcurves, frames, attr_index_obj)
 
-            if obj.data.animation_data is None:
-                continue
-            if not obj.data.animation_data.action:
+            #An empty has no data, and most data has no animation
+            if animdata.assigned_action(obj.data) is None:
                 continue
             #add the type of object if the data is also animated
             actions_data_types.add(obj.type)
-            fcurves = get_fcurves_channelbag(obj.data, obj.data.animation_data.action)
+            fcurves = animdata.assigned_fcurves(obj.data)
             frames, attr_index_obj = get_fcurves_frames([obj],  fcurves, all_fcurves, frames, attr_index_obj)            
 
         #Getting all the available transforms and array index
@@ -2217,12 +2202,14 @@ class ShareKeys(bpy.types.Operator):
         
         if attr_index_obj:
             for obj in context.selected_objects:
-                action = obj.animation_data.action
+                if obj.mode == 'POSE':
+                    continue
+                action = self.add_get_action(obj)
                 obj_fcurves.update({obj: [fcu for fcu in all_fcurves if fcu.id_data == action]})
                 obj_fcurves[obj] = sharekeys_add_missing_fcurves(obj, attr_index_obj, obj_fcurves[obj])
                 
                 #add animation to data if exists in other same type of objects
-                if obj.type in actions_data_types:
+                if obj.data is not None and obj.type in actions_data_types:
                     action_data = self.add_get_action(obj.data)
                     
                     # print('udating objfcurves animation data')
@@ -2476,7 +2463,7 @@ class FindRotationMode(bpy.types.Operator):
                 rot_mode = posebone.rotation_mode
                 obj = posebone.id_data
                 # fcurves = obj.animation_data.action.fcurves
-                fcurves = get_fcurves_channelbag(obj, obj.animation_data.action)
+                fcurves = animdata.assigned_fcurves(obj)
                 new_rot_eulers = []
                 
                 #get the values from the original rotation
@@ -2584,13 +2571,14 @@ class ConvertRotationMode(bpy.types.Operator):
     bl_label = "Convert Rotation Mode"
     bl_options = {'REGISTER', 'UNDO'}
 
-    # @classmethod
-    # def poll(cls, context):
-    #     return context.object.type == 'ARMATURE'
+    @classmethod
+    def poll(cls, context):
+        return bool(context.selected_pose_bones)
+
     def switch_rot_mode_keyframes(self, obj, posebone):
         # Switching any rotation mode keyframes to the new rotation mode value using to_rot_mode_index
         bone_path = posebone.path_from_id() + '.' if type(posebone) == bpy.types.PoseBone else ''
-        fcurves = get_fcurves_channelbag(obj, obj.animation_data.action)
+        fcurves = animdata.assigned_fcurves(obj)
         fcu_rotation_mode = fcurves.find(data_path = bone_path + 'rotation_mode', index = 0)
         if fcu_rotation_mode:
             for keyframe in fcu_rotation_mode.keyframe_points:
@@ -2611,9 +2599,12 @@ class ConvertRotationMode(bpy.types.Operator):
             if to_rot_mode == posebone.rotation_mode:
                 continue
             obj = posebone.id_data
-            # fcurves = obj.animation_data.action.fcurves
-            action = obj.animation_data.action
-            fcurves = get_fcurves_channelbag(obj, action)
+            action = animdata.assigned_action(obj)
+            if action is None:
+                #nothing to convert, only the mode changes
+                posebone.rotation_mode = to_rot_mode
+                continue
+            fcurves = animdata.fcurves_of(obj, action, ensure = True)
             fcu_inbetweens = dict()
             fcu_keyframes = dict()
             #get the transform from the original rot mode
@@ -2655,7 +2646,7 @@ class ConvertRotationMode(bpy.types.Operator):
                 if fcu_new is None:
                     fcu_new = fcurves.new(data_path = new_path, index = i)
                     if group is None:
-                        group = add_group_to_fcurve(obj, fcu_new, posebone.name)
+                        group = animdata.group_fcurve(obj, fcu_new, posebone.name)
                     else:
                         fcu_new.group = group
                 new_fcurves.append(fcu_new)
@@ -2904,128 +2895,6 @@ def draw_func(self, context):
 
     # Append your label to the frame range template ID
     layout.operator("anim.markers_framerange", icon = 'MARKER', text ='', depress = context.scene.animtoolbox.marker_frame_range)
-
-def get_obj_slot(obj, action):
-    '''Get the slot in the action that this object is using either it's object, or shapekeys'''
-
-    if not hasattr(action, 'slots'):
-        return None
-    
-    for slot in action.slots:
-        if obj in slot.users():
-            return slot
-
-    return None
-
-def get_all_fcurves(action):
-    '''Get all the fcurves of an action'''
-    if not hasattr(action, 'layers'):
-        yield from action.fcurves
-    for layer in action.layers:
-        for strip in layer.strips:
-            for channelbag in strip.channelbags:
-                yield from channelbag.fcurves
-    
-def get_fcurves_channelbag(obj, action: bpy.types.Action):
-
-    if hasattr(action, 'layers'):
-        slot = get_obj_slot(obj, action)
-        if not slot:
-            return action.fcurves
-        channelbag = anim_utils.action_get_channelbag_for_slot(action, slot)
-        if channelbag:
-            return channelbag.fcurves
-    
-    return action.fcurves
-
-def add_channelbag(obj, action):
-
-    if not hasattr(action, 'layers'):
-        return
-    slot = get_obj_slot(obj, action)
-
-    if not len(action.layers):
-        layer = action.layers.new(obj.name)
-    else:
-        layer = action.layers[0]
-
-    if not len(layer.strips):
-        strip = layer.strips.new()
-    else:
-        strip = layer.strips[0]
-
-    if not len(strip.channelbags):
-        channelbag = strip.channelbags.new(slot)
-    else:
-        channelbag = anim_utils.action_get_channelbag_for_slot(action, slot)
-
-    return channelbag
-
-def get_fcurves_container(obj: bpy.types.Object, action: bpy.types.Action):
-    '''Getting the container of the fcurves, either the action or channelbag
-    Using this when adding a new group to the action'''
-
-    if hasattr(action, 'layers'):
-        slot = get_obj_slot(obj, action)
-        if not slot:
-            return action
-        channelbag = anim_utils.action_get_channelbag_for_slot(action, slot)
-        return channelbag
-    
-    else:
-        return action
-
-def add_group_to_fcurve(obj, fcu, groupname):
-    '''Add an fcurve group based on the fcurve container, either action or channelbag'''
-
-    action = fcu.id_data
-    #get the container which is either a channelbag or a group
-    fcu_container = get_fcurves_container(obj, action)
-    group = fcu_container.groups.get(groupname)
-    if group is None:
-        group = fcu_container.groups.new(groupname)
-
-    fcu.group = group
-    
-    return group
-
-def add_slot_to_animdata(anim_data):
-    '''assign a slot to the object of anim data'''
-    if not hasattr(anim_data, 'action_slot'):
-        return None
-    slot = add_action_slot(anim_data.id_data, anim_data.action)
-    anim_data.action_slot = slot
-
-    return slot
-
-def add_action_slot(obj, action):
-    '''Adding a new slot or finding available to an action, Relevant only for Blender 4.4 +'''
-
-    if not action:
-        return None
-    if not hasattr(action, 'layers'):
-        return None
-    
-    if action.slots:
-        for slot in action.slots:
-            if obj in slot.users():
-                return slot
-
-    slot = action.slots.new(obj.id_type, obj.name)
-    return slot
-
-def remove_empty_slots(action):
-    '''removing empty slots without users, using when extracting from a layer'''
-    if not action:
-        return
-    if not hasattr(action, 'layers'):
-        return
-    if not action.slots:
-        return
-    
-    for slot in action.slots:
-        if not len(slot.users()):
-            action.slots.remove(slot)
 
 classes = (ApplyKeyframesOffset, SelectKeyframesOffset, CopyMatrix, PasteMatrix, CopyRelativeMatrix, PasteRelativeMatrix, FilterUI,  
            ShareKeys, Markers_FrameRange, Markers_BakeRange, Markers_Retimer, BlendToMirroModal, InbetweenWorldMatrix, ConvertRotationMode, FindRotationMode,

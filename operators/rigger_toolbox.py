@@ -202,13 +202,11 @@ def add_controlers(self, obj, parents, targets):
          
     return controls
 
-def pose_bbone_setup(bone, posebone, bbone_group = None):
+def pose_bbone_setup(bone, posebone):
     #add the custom shape to the widget bones
     custom_shape = draw_wgt(bone['length'], posebone)
     posebone.custom_shape = custom_shape
     posebone.use_custom_shape_bone_size = False
-    if bbone_group:
-        posebone.bone_group = bbone_group
     posebone.rotation_mode = 'XZY'
     posebone.lock_rotation[0] = True
     posebone.lock_rotation[2] = True
@@ -230,9 +228,6 @@ class BboneWidgets(bpy.types.Operator):
         obj.data.display_type = 'BBONE'
 
         bones = []
-        parentlayers = [False if i != 24 else True for i in range(32)]
-        wgtlayers = [True if i == 0 else False for i in range(32)]
-
         bpy.ops.object.mode_set(mode = 'EDIT')
         obj.data.use_mirror_x = False
         for bone in obj.data.edit_bones:
@@ -251,10 +246,6 @@ class BboneWidgets(bpy.types.Operator):
             parent.select = False
             parent.select_head = False
             parent.select_tail = False
-            
-            #change layer of the parent bone
-            if bpy.app.version < (4, 0, 0):
-                parent.layers = parentlayers
             
             #add bbone widget bones
             head_widget = obj.data.edit_bones.new('Bhead_'+ bone.name)
@@ -303,26 +294,11 @@ class BboneWidgets(bpy.types.Operator):
             tail_vis.hide_select = True
             
             tail_vis.use_deform = False
-            if bpy.app.version < (4, 0, 0):
-                tail_widget.layers = wgtlayers
-                head_widget.layers = wgtlayers
-                head_vis.layers = wgtlayers
-                tail_vis.layers = wgtlayers
-                
             bones.append({'name': bone_name, 'parent': parent_name, 'head': head_name, 'tail': tail_name, 'head_vis': head_vis.name, 'tail_vis': tail_vis.name, 'length': bone.length})
             
         #####POSE MODE#######
         bpy.ops.object.mode_set(mode = 'POSE')
         
-        if bpy.app.version < (4, 0, 0):
-            bone_groups = obj.pose.bone_groups
-            if 'BBone Widgets' not in bone_groups:
-                bbone_group = bone_groups.new(name = 'BBone Widgets')
-                bbone_group.color_set = 'THEME09'
-            else:
-                bbone_group = bone_groups['BBone Widgets']
-        else:
-            bbone_group = None
             
         for bone in bones:
             posebone = obj.pose.bones[bone['name']]
@@ -333,8 +309,8 @@ class BboneWidgets(bpy.types.Operator):
             obj.data.bones[bone['head']].use_deform = False
             obj.data.bones[bone['tail']].use_deform = False
             
-            pose_bbone_setup(bone, obj.pose.bones[bone['head']], bbone_group)
-            pose_bbone_setup(bone, obj.pose.bones[bone['tail']], bbone_group)
+            pose_bbone_setup(bone, obj.pose.bones[bone['head']])
+            pose_bbone_setup(bone, obj.pose.bones[bone['tail']])
             
             dup_constraints(posebone, poseparent)
             
@@ -356,11 +332,8 @@ class BboneWidgets(bpy.types.Operator):
             add_driver(obj, posebone, bone['tail'], ('bbone_scaleout', 2), 'scale.z')
             
             #add constraints to visual bones
-            head_vis = add_vis_bone_con(obj, bone['head_vis'], bone['head'])
-            tail_vis = add_vis_bone_con(obj, bone['tail_vis'], bone['tail'])
-            if bpy.app.version < (4, 0, 0):
-                head_vis.bone_group = bbone_group
-                tail_vis.bone_group = bbone_group
+            add_vis_bone_con(obj, bone['head_vis'], bone['head'])
+            add_vis_bone_con(obj, bone['tail_vis'], bone['tail'])
             
         return {"FINISHED"}
         
@@ -418,21 +391,9 @@ class ChainControls(bpy.types.Operator):
         
         bpy.ops.object.mode_set(mode = 'POSE')
 
-        #Add the bone group for the ctrls if doesn't exist
-        if bpy.app.version < (4, 0, 0):
-            bone_groups = obj.pose.bone_groups
-            if 'Ctrl Bones' not in bone_groups:
-                ctrl_group = bone_groups.new(name = 'Ctrl Bones')
-                ctrl_group.color_set = 'THEME01'
-            else:
-                ctrl_group = bone_groups['Ctrl Bones']
-            
         for bone in controls:
             posebone = obj.pose.bones[bone.ctrl]
-            if bpy.app.version < (4, 0, 0):
-                posebone.bone_group = ctrl_group
-            else:
-                posebone.color.palette = 'THEME01'
+            posebone.color.palette = 'THEME01'
              
         if self.targets:
             for bone in targets:

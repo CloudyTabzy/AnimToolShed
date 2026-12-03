@@ -24,8 +24,8 @@
 bl_info = {
     "name": "AnimToolBox (CloudyTabzy Fork)",
     "author": "CloudyTabzy (fork), Tal Hershkovich (original author)",
-    "version" : (0, 1, 6),
-    "blender" : (3, 2, 0),
+    "version" : (0, 2, 0),
+    "blender" : (5, 0, 0),
     "location": "View3D - Properties - Animation Panel",
     "description": "A set of animation tools",
     "wiki_url": "",

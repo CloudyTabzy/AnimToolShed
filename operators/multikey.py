@@ -18,10 +18,12 @@
 # ***** END GPL LICENCE BLOCK *****
         
 import bpy
+import operator
 import random
 import numpy as np
 from mathutils import Quaternion
 from . import anim_tools
+from ..core import animdata
 
 def attr_default(obj, fcu_key):
     #check if the fcurve source belongs to a bone or obj
@@ -160,7 +162,7 @@ class ScaleValuesOp(bpy.types.Operator):
         for obj in context.selected_objects:
             if obj.animation_data.action is None:
                 continue
-            fcurves = anim_tools.get_fcurves_channelbag(obj, obj.animation_data.action)
+            fcurves = animdata.assigned_fcurves(obj)
             for fcu in fcurves:
                 if obj.mode == 'POSE':
                     if selected_bones_filter(obj, fcu.data_path):
@@ -255,7 +257,7 @@ def random_value(self, context):
     for obj in context.selected_objects:
         if obj.animation_data.action is None:
             continue
-        fcurves = anim_tools.get_fcurves_channelbag(obj, obj.animation_data.action)
+        fcurves = animdata.assigned_fcurves(obj)
         for fcu in fcurves:
             if obj.mode == 'POSE':
                 if selected_bones_filter(obj, fcu.data_path):
@@ -319,7 +321,7 @@ def evaluate_layers(context, obj, anim_data, fcu, array_default):
     if not len(nla_tracks):
         return None
     frame = context.scene.frame_current
-    blend_types = {'ADD' : '+', 'SUBTRACT' : '-', 'MULTIPLY' : '*'}
+    blend_types = {'ADD' : operator.add, 'SUBTRACT' : operator.sub, 'MULTIPLY' : operator.mul}
     fcu_path = fcu.data_path
     
     eval_array = array_default.copy()
@@ -363,7 +365,7 @@ def evaluate_layers(context, obj, anim_data, fcu, array_default):
                 frame_eval = last_frame - (frame_eval - strip.frame_start)
             offset = (strip.frame_start * 1/strip.scale - strip.action_frame_start) * strip.scale
             frame_eval = strip.frame_start * 1/strip.scale + (frame_eval - strip.frame_start) * 1/strip.scale - offset * 1/strip.scale
-            fcurves = anim_tools.get_fcurves_channelbag(obj, action)
+            fcurves = animdata.fcurves_of(obj, action)
             eval_array = evaluate_blend_type(fcurves, eval_array, fcu_path, frame_eval, influence, array_default, blend_type, blend_types)
 
     #Adding an extra layer from the action outside and on top of the nla
@@ -376,7 +378,7 @@ def evaluate_layers(context, obj, anim_data, fcu, array_default):
         influence = anim_data.action_influence
         blend_type = anim_data.action_blend_type
         
-        fcurves = anim_tools.get_fcurves_channelbag(obj, action)
+        fcurves = animdata.fcurves_of(obj, action)
         eval_array = evaluate_blend_type(fcurves, eval_array, fcu_path, frame, influence, array_default, blend_type, blend_types)
     anim_data.use_tweak_mode = tweak_mode
 
@@ -399,7 +401,7 @@ def evaluate_blend_type(fcurves, eval_array, fcu_path, frame, influence,
     elif blend_type =='COMBINE':
         eval_array = evaluate_combine(fcu_path, fcu_array, eval_array, array_default, influence)
     else:
-        eval_array = eval('eval_array' + blend_types[blend_type] + 'fcu_array' + '*' + str(influence))
+        eval_array = blend_types[blend_type](eval_array, fcu_array * influence)
 
     return eval_array
 
@@ -407,11 +409,12 @@ def evaluate_value(self, context):
     ui = context.window_manager.atb_ui
     for obj in context.selected_objects:
         
+        #objects without animation are skipped, the rest of the selection is still edited
         anim_data = obj.animation_data
         if anim_data is None:
-            return
+            continue
         if anim_data.action is None:
-            return
+            continue
         
         action = obj.animation_data.action
         fcu_paths = []
@@ -419,7 +422,7 @@ def evaluate_value(self, context):
         if obj.mode == 'POSE': 
             bonelist = context.selected_pose_bones if ui.multikey.selectedbones else obj.pose.bones
         
-        fcurves = anim_tools.get_fcurves_channelbag(obj, action)
+        fcurves = animdata.fcurves_of(obj, action)
         for fcu in fcurves:
             if fcu in fcu_paths:
                 continue
@@ -453,7 +456,7 @@ def evaluate_value(self, context):
             array_default = np.array(attr_default(obj, (fcu.data_path, fcu.array_index)))
             eval_array = evaluate_layers(context, obj, anim_data, fcu, array_default)
             if eval_array is None:
-                fcurves = anim_tools.get_fcurves_channelbag(obj, action)
+                fcurves = animdata.fcurves_of(obj, action)
                 eval_array = evaluate_array(fcurves, fcu.data_path, context.scene.frame_current, array_default)
             
             #calculate the difference between current value and the fcurve value 
@@ -467,7 +470,8 @@ class MULTIKEY_OT_Multikey(bpy.types.Operator):
     
     @classmethod
     def poll(cls, context):
-        return context.active_object and context.active_object.animation_data and bpy.context.scene.tool_settings.use_keyframe_insert_auto == False
+        obj = context.active_object
+        return obj is not None and obj.animation_data is not None and not context.scene.tool_settings.use_keyframe_insert_auto
       
     def execute(self, context):
         evaluate_value(self, context)

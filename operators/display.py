@@ -19,25 +19,27 @@
 
 import bpy
 
+from ..core import animdata
+
 class GizmoSizeUp(bpy.types.Operator):
-    """Share keyframes between all the selected objects and bones"""
+    """Make the transform gizmo larger"""
     bl_idname = "view3d.gizmo_size_up"
     bl_label = "Gizmo_Size_Up"
     bl_options = {'REGISTER', 'UNDO'}
     
     def execute(self, context):
         context.preferences.view.gizmo_size += context.scene.animtoolbox.gizmo_size
-        return {'PASS_THROUGH'}
+        return {'FINISHED'}
        
 class GizmoSizeDown(bpy.types.Operator):
-    """Share keyframes between all the selected objects and bones"""
+    """Make the transform gizmo smaller"""
     bl_idname = "view3d.gizmo_size_down"
     bl_label = "Gizmo_Size_Down"
     bl_options = {'REGISTER', 'UNDO'}
     
     def execute(self, context):
         context.preferences.view.gizmo_size -= context.scene.animtoolbox.gizmo_size
-        return {'PASS_THROUGH'}
+        return {'FINISHED'}
     
 ########################################################################################################################
 
@@ -54,7 +56,8 @@ def clear_isolate_pose_mode(scene):
 def isolate_pose_mode(scene):
     context = bpy.context
     #return when going out of isolate pose or when active object is not in pose mode
-    if not scene.animtoolbox.isolate_pose_mode or context.active_object.mode != 'POSE':
+    active = context.active_object
+    if not scene.animtoolbox.isolate_pose_mode or active is None or active.mode != 'POSE':
         clear_isolate_pose_mode(scene)
         return
     
@@ -108,17 +111,11 @@ class SwitchBoneCollectionsVisibility(bpy.types.Operator):
     
     @classmethod
     def poll(cls, context):
-        return bpy.app.version >= (4, 0, 0)
+        return context.object is not None and context.object.type == 'ARMATURE'
     
     def execute(self, context):
         obj = context.object
-        if obj.type != 'ARMATURE':
-            return {'CANCELLED'}
-        if not obj.animation_data:
-            self.report({'INFO'}, 'No animation is available')
-            return {'CANCELLED'}
-        
-        if not obj.animation_data.action:
+        if animdata.assigned_action(obj) is None:
             self.report({'INFO'}, 'No animation is available')
             return {'CANCELLED'}
         
@@ -144,7 +141,7 @@ class SwitchBoneCollectionsVisibility(bpy.types.Operator):
             start = 'pose.bones["'
             end = '"]'
             #get all the animated bones from the fcurves
-            for fcu in obj.animation_data.action.fcurves:
+            for fcu in animdata.assigned_fcurves(obj):
                 start_index = fcu.data_path.find(start)
                 end_index = fcu.data_path.find(end)
                 #if it's not a posebone fcurve then skip
@@ -185,5 +182,7 @@ def register():
     
 def unregister():
     from bpy.utils import unregister_class
+    if isolate_pose_mode in bpy.app.handlers.depsgraph_update_pre:
+        bpy.app.handlers.depsgraph_update_pre.remove(isolate_pose_mode)
     for cls in classes:
         unregister_class(cls)

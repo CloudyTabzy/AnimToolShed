@@ -22,9 +22,13 @@
 import bpy
 from bpy.app.handlers import persistent
 
-from .operators import anim_tools
+from .core import selection
 from .operators import display
 from .operators import motion_path
+
+@persistent
+def record_selection(scene, depsgraph):
+    selection.record(bpy.context)
 
 @persistent
 def loadanimtoolbox_pre(self, context):
@@ -47,11 +51,8 @@ def loadanimtoolbox_pre(self, context):
             bpy.types.SpaceView3D.draw_handler_remove(dns['markers_retimer_dh'], 'WINDOW')
             bpy.app.driver_namespace.pop('markers_retimer_dh')
     
-    #remove the motion path app handler if it's still inside
-    if motion_path.mp_value_update in bpy.app.handlers.depsgraph_update_post:
-        bpy.app.handlers.depsgraph_update_post.remove(motion_path.mp_value_update)
-    if motion_path.mp_undo_update in bpy.app.handlers.undo_pre:
-        bpy.app.handlers.undo_pre.remove(motion_path.mp_undo_update)
+    #remove the motion path app handlers if they are still inside
+    motion_path.remove_app_handlers()
 
 @persistent
 def loadanimtoolbox_post(self, context):
@@ -71,7 +72,7 @@ def loadanimtoolbox_post(self, context):
     # Because it is used for undo
     bpy.context.scene.emp.selected_keyframes = '{}'
 
-    anim_tools.selection_order(self, context)
+    selection.reset(bpy.context)
 
 def register():
     if loadanimtoolbox_pre not in bpy.app.handlers.load_pre:
@@ -79,13 +80,14 @@ def register():
     if loadanimtoolbox_post not in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.append(loadanimtoolbox_post)
 
-    if anim_tools.selection_order not in bpy.app.handlers.depsgraph_update_post:
-        bpy.app.handlers.depsgraph_update_post.append(anim_tools.selection_order)
+    if record_selection not in bpy.app.handlers.depsgraph_update_post:
+        bpy.app.handlers.depsgraph_update_post.append(record_selection)
 
 def unregister():
     if loadanimtoolbox_pre in bpy.app.handlers.load_pre:
         bpy.app.handlers.load_pre.remove(loadanimtoolbox_pre)
     if loadanimtoolbox_post in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.remove(loadanimtoolbox_post)
-    if anim_tools.selection_order in bpy.app.handlers.depsgraph_update_post:
-        bpy.app.handlers.depsgraph_update_post.remove(anim_tools.selection_order)
+    if record_selection in bpy.app.handlers.depsgraph_update_post:
+        bpy.app.handlers.depsgraph_update_post.remove(record_selection)
+    selection.clear()

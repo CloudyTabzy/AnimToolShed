@@ -71,8 +71,9 @@ class ANIMTOOLBOX_MT_Temp_Ctrls(bpy.types.Menu):
         layout.prop_menu_enum(context.scene.btc, 'target', text = 'Bake To', icon = 'MOD_ARMATURE')
         layout.separator()
         
-        ctrl = context.object.animtoolbox.controller if context.object.animtoolbox.controller else context.object
-        if ctrl:
+        obj = context.object
+        if obj is not None:
+            ctrl = obj.animtoolbox.controller if obj.animtoolbox.controller else obj
             layout.prop(ctrl.animtoolbox, 'ctrls_enabled', text ='Temp Ctrls On/Off')
             
         # layout.operator('anim.enable_tempctrls', text="On" , icon = 'HIDE_OFF')#icon = 'CONSTRAINT_BONE'
