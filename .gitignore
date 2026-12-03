@@ -1,0 +1,16 @@
+# Local test suite and its output (not distributed)
+tests/
+
+# Python
+__pycache__/
+*.py[cod]
+
+# Packaged builds
+*.zip
+
+# Editors and OS
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+.DS_Store
