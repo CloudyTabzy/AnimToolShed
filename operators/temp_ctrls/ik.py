@@ -36,6 +36,7 @@ from .fcurves import bake_layers_default, create_anim_data_action, custom_range_
 from .bake import smartbake_to_ctrls, smartbake_to_ik
 from .removal import clean_bone_before_setup
 from .setup import (
+    poll_pose_bones,
     SetupOperator, cancel_tempctrls, child_prop, constrain_root, get_org_action,
     parent_ctrls_to_root, remove_child_ctrls, root_update_edit, root_update_pose,
 )
@@ -302,7 +303,7 @@ class TempIK(SetupOperator, bpy.types.Operator):
     
     @classmethod
     def poll(cls, context):
-        return len(context.selected_objects) and context.object.mode == 'POSE'
+        return poll_pose_bones(cls, context)
         
     def prepare(self, context):
         # sec = time.time()

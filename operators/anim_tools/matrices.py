@@ -22,6 +22,7 @@
 import bpy
 from mathutils import Matrix, Quaternion, Vector
 from ...core import animdata
+from ...core import library
 from .common import notification_invoke, update_notification
 from .filters import filter_matrix_properties
 from .rotations import add_inbetweens, add_interpolations, compatible_rotation, set_auto_handles
@@ -184,7 +185,7 @@ class PasteMatrix(bpy.types.Operator):
     
     @classmethod
     def poll(cls, context):
-        return context.object is not None
+        return context.object is not None and library.poll(cls, context)
     
     def execute(self, context):
         matrix = clipboard.world
@@ -210,7 +211,7 @@ class PasteMatrix(bpy.types.Operator):
         # obj.matrix_basis = obj.matrix_parent_inverse.inverted() @ obj.parent.matrix_world.inverted() @ matrix @ diff.inverted()
            
         #apply the new matrix with the difference
-        for obj in context.selected_objects:
+        for obj in library.changeable(context.selected_objects):
             frame_range, inbetweens = get_frame_range(context, obj)
             fcu_inbetweens = dict()
 
@@ -597,7 +598,7 @@ class PasteRelativeMatrix(bpy.types.Operator):
     
     @classmethod
     def poll(cls, context):
-        return context.object is not None
+        return context.object is not None and library.poll(cls, context)
     
     def execute(self, context):
         obj = context.object
@@ -632,7 +633,7 @@ class PasteRelativeMatrix(bpy.types.Operator):
                 return {'CANCELLED'}
             matrix_source = source_obj.matrix_world
             
-        for obj in context.selected_objects:
+        for obj in library.changeable(context.selected_objects):
             #if the source object was in object mode during copy and now it's pose mode then quit
             frame_range, inbetweens = get_frame_range(context, obj)
             fcu_inbetweens = dict()

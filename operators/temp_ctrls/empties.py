@@ -36,7 +36,7 @@ from .shapes import tempctrl_shape_type
 from .fcurves import bake_layers_default, create_anim_data_action
 from .bake import smartbake_to_ctrls
 from .removal import clean_bone_before_setup
-from .setup import SetupOperator, empty_root_prop, get_org_action
+from .setup import SetupOperator, empty_root_prop, get_org_action, poll_pose_bones
 from .world_space import WorldSpaceProperties
 
 class AddEmptyCtrls(bpy.types.Operator):
@@ -50,7 +50,7 @@ class AddEmptyCtrls(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        return len(context.selected_objects) and context.object.mode == 'POSE'
+        return poll_pose_bones(cls, context)
 
     def add_setup(self, ctrl, setup, color):
         setup_id = add_id(session.rig, setup)
@@ -183,7 +183,8 @@ class BakeToEmpties(SetupOperator, bpy.types.Operator, WorldSpaceProperties):
 
     @classmethod
     def poll(cls, context):
-        return len(context.selected_objects) #and context.object.mode == 'POSE'
+        #It bakes the bones of an armature. In object mode it raised an error
+        return poll_pose_bones(cls, context)
     
     def draw(self, context):
         layout = self.layout

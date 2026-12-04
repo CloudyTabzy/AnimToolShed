@@ -23,6 +23,7 @@ import bpy
 import numpy as np
 from .. import temp_ctrls
 from ...core import animdata
+from ...core import library
 from ...core import selection
 from .common import redraw_areas
 from .filters import filter_properties
@@ -73,6 +74,8 @@ def keyframes_offset_slider(self, context):
     for obj in selection.ordered_objects(context):
         # if obj.mode == 'POSE':
         #     continue
+        if not library.can_change(obj):
+            continue
         if obj.animation_data is None:
             continue
         if obj.animation_data.action is None:
@@ -110,6 +113,8 @@ def keyframes_offset_slider(self, context):
 def remove_offset_property(context):
     'removes the keyframes offset properties from the bones and objects'
     for obj in context.selected_objects:
+        if not library.is_editable(obj):
+            continue
         if obj.mode == 'POSE':
             for bone in context.selected_pose_bones:
                 if 'keyframes_offset' in bone:
@@ -305,7 +310,7 @@ def get_fcu_inbetweens(bone, frame, fcu_inbetweens, inbetweens):
 def add_inbetween_key(self, context):
     '''Adding a Breakdown keyframe that works also in Layers'''
     obj = context.object
-    if obj is None:
+    if obj is None or not library.can_change(obj):
         self['inbetweener'] = 0.0
         return
     #The keys of a strip that is edited in tweak mode are stored on other frames than they are played on
@@ -506,7 +511,7 @@ class ShareKeys(bpy.types.Operator):
     
     @classmethod
     def poll(cls, context):
-        return context.object is not None
+        return context.object is not None and library.poll(cls, context)
     
     def get_fcurves_set(self, obj_actions):
         fcurves = set()
@@ -532,7 +537,7 @@ class ShareKeys(bpy.types.Operator):
         attr_index_bone = set()
         attr_index_obj = set()
         actions_data_types = set()
-        selected_bones = context.selected_pose_bones
+        selected_bones = [bone for bone in context.selected_pose_bones or [] if library.can_change(bone.id_data)]
         if selected_bones:
             objs = {bone.id_data for bone in selected_bones}
             obj_actions = {obj : animdata.assigned_action(obj) for obj in objs}
@@ -542,7 +547,7 @@ class ShareKeys(bpy.types.Operator):
             frames, attr_index_bone = get_fcurves_frames(selected_bones, fcurves, all_fcurves, frames, attr_index_bone)
 
         #Apply to objects that are not in pose mode or not armatures
-        for obj in context.selected_objects:
+        for obj in library.changeable(context.selected_objects):
             if obj.mode == 'POSE':
                 continue
             #if there is no animation data or an action then create it
@@ -573,7 +578,7 @@ class ShareKeys(bpy.types.Operator):
                 obj_fcurves[bone] = sharekeys_add_missing_fcurves(bone, attr_index_bone, obj_fcurves[bone])
         
         if attr_index_obj:
-            for obj in context.selected_objects:
+            for obj in library.changeable(context.selected_objects):
                 if obj.mode == 'POSE':
                     continue
                 action = self.add_get_action(obj)
@@ -581,7 +586,7 @@ class ShareKeys(bpy.types.Operator):
                 obj_fcurves[obj] = sharekeys_add_missing_fcurves(obj, attr_index_obj, obj_fcurves[obj])
                 
                 #add animation to data if exists in other same type of objects
-                if obj.data is not None and obj.type in actions_data_types:
+                if obj.data is not None and obj.type in actions_data_types and library.can_change(obj.data):
                     action_data = self.add_get_action(obj.data)
                     
                     # print('udating objfcurves animation data')

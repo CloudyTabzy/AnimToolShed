@@ -23,6 +23,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix
 from ...core import animdata
+from ...core import library
 from .common import find_bone_in_datapath, redraw_areas
 from .filters import filter_matrix_properties
 from .matrices import reverse_childof_constraint
@@ -53,7 +54,7 @@ def add_inbetween_worldmatrix(self, context):
     obj = context.object
     if context.window_manager.atb_ui.is_dragging:
         return
-    if obj is None:
+    if obj is None or obj.animation_data is None or not library.can_change(obj):
         self['inbetween_worldmatrix'] = 0.0 
         return
     action = obj.animation_data.action

@@ -21,6 +21,18 @@ import bpy
 from mathutils import Matrix, Vector
 from math import radians
 import numpy
+from ..core import library
+
+def poll_armature(cls, context):
+    '''The poll of the rigger tools. They add and change bones, so the armature has to be editable.
+    The armature of a library override stays linked'''
+    obj = context.object
+    if obj is None or obj.type != 'ARMATURE':
+        return False
+    if not library.is_editable(obj) or not library.is_editable(obj.data):
+        cls.poll_message_set('The armature "%s" is linked from a library, its bones cannot be changed' % obj.data.name)
+        return False
+    return True
 
 def draw_wgt(boneLength, bone):
     suffix = bone.id_data.name + '_' + bone.name
@@ -220,7 +232,7 @@ class BboneWidgets(bpy.types.Operator):
     
     @classmethod
     def poll(cls, context):
-        return bpy.context.object.type == 'ARMATURE'
+        return poll_armature(cls, context)
     
     def execute(self, context):
         obj = context.object
@@ -351,7 +363,7 @@ class ChainControls(bpy.types.Operator):
     
     @classmethod
     def poll(cls, context):
-        return bpy.context.object.type == 'ARMATURE'
+        return poll_armature(cls, context)
     def invoke(self, context, event):
         #obj = context.object
         wm = context.window_manager
@@ -416,7 +428,7 @@ class MergeRigs(bpy.types.Operator):
     
     @classmethod
     def poll(cls, context):
-        return bpy.context.object.type == 'ARMATURE'
+        return poll_armature(cls, context)
         
     def execute(self, context):
         target_obj = context.object

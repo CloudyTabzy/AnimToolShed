@@ -25,6 +25,7 @@ import mathutils
 from math import pi
 from .. import motion_path
 from ...core import animdata
+from ...core import library
 
 def compatible_rotation(bone, bones_prevrot):
     '''Make sure the bone is not flipping and is compatible with previous frame rotation'''
@@ -370,7 +371,7 @@ class ConvertRotationMode(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        return bool(context.selected_pose_bones)
+        return bool(context.selected_pose_bones) and library.poll(cls, context)
 
     def switch_rot_mode_keyframes(self, obj, posebone):
         # Switching any rotation mode keyframes to the new rotation mode value using to_rot_mode_index
@@ -396,6 +397,8 @@ class ConvertRotationMode(bpy.types.Operator):
             if to_rot_mode == posebone.rotation_mode:
                 continue
             obj = posebone.id_data
+            if not library.can_change(obj):
+                continue
             action = animdata.assigned_action(obj)
             if action is None:
                 #nothing to convert, only the mode changes

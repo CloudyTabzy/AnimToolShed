@@ -22,6 +22,7 @@
 import bpy
 from bpy.app.handlers import persistent
 
+from .core import library
 from .core import selection
 from .operators import display
 from .operators import motion_path
@@ -30,6 +31,11 @@ from .operators import motion_path
 def record_selection(scene, depsgraph):
     if not selection.is_paused():
         selection.record(bpy.context)
+
+@persistent
+def keep_override_properties(*args):
+    '''What a Temp Ctrls setup stores on a library override is only saved when the linked rig has the property groups too'''
+    library.keep_override_groups(bpy.data.objects, ('animtoolbox',), ('btc',))
 
 @persistent
 def loadanimtoolbox_pre(self, context):
@@ -74,12 +80,16 @@ def loadanimtoolbox_post(self, context):
     bpy.context.scene.emp.selected_keyframes = '{}'
 
     selection.reset(bpy.context)
+    #the linked rigs were read again, without the property groups of the add-on
+    keep_override_properties()
 
 def register():
     if loadanimtoolbox_pre not in bpy.app.handlers.load_pre:
         bpy.app.handlers.load_pre.append(loadanimtoolbox_pre)
     if loadanimtoolbox_post not in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.append(loadanimtoolbox_post)
+    if keep_override_properties not in bpy.app.handlers.save_pre:
+        bpy.app.handlers.save_pre.append(keep_override_properties)
 
     if record_selection not in bpy.app.handlers.depsgraph_update_post:
         bpy.app.handlers.depsgraph_update_post.append(record_selection)
@@ -89,6 +99,8 @@ def unregister():
         bpy.app.handlers.load_pre.remove(loadanimtoolbox_pre)
     if loadanimtoolbox_post in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.remove(loadanimtoolbox_post)
+    if keep_override_properties in bpy.app.handlers.save_pre:
+        bpy.app.handlers.save_pre.remove(keep_override_properties)
     if record_selection in bpy.app.handlers.depsgraph_update_post:
         bpy.app.handlers.depsgraph_update_post.remove(record_selection)
     selection.clear()

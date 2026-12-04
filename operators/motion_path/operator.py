@@ -22,6 +22,7 @@
 import bpy
 from ...addon import ADDON_PACKAGE
 from .. import anim_tools
+from ...core import library
 import traceback
 from .state import deserialize_dict, flags
 from .channels import (
@@ -108,7 +109,7 @@ class MotionPathOperator(bpy.types.Operator):
     def poll(cls, context):
         if context.scene.emp.motion_path:
             return True
-        return True if context.selected_objects else False
+        return bool(context.selected_objects) and library.poll(cls, context)
         # return len(context.selected_pose_bones)
     
     @property

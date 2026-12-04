@@ -24,6 +24,7 @@ from mathutils import Matrix
 import math
 import mathutils
 from ...core import animdata
+from ...core import library
 from .state import session
 from .registry import (
     add_bone_setup_id, add_id, get_controllers_controlled, register_ctrl, remove_empty_item,
@@ -37,6 +38,11 @@ from .rig import (
 from .shapes import tempctrl_shape_type
 from .fcurves import get_bone_fcurves
 from .removal import remove_selected, switch_to_original_obj
+
+def poll_pose_bones(cls, context):
+    '''The poll of the setups: they work on the bones of a rig that can be changed'''
+    obj = context.object
+    return bool(context.selected_objects) and obj is not None and obj.mode == 'POSE' and library.poll(cls, context)
 
 class SetupOperator:
     '''Shared by the operators that create a Temp Ctrls setup.

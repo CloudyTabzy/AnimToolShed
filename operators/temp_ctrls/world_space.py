@@ -32,6 +32,7 @@ from .fcurves import bake_layers_default, create_anim_data_action, custom_range_
 from .bake import smartbake_to_ctrls
 from .removal import clean_bone_before_setup
 from .setup import (
+    poll_pose_bones,
     SetupOperator, assign_setup_ids, cancel_tempctrls, check_root_fcurves, child_prop,
     copy_setup_properties, filter_draw_ui, get_org_action, parent_ctrls_to_root, root_update_edit,
     root_update_pose, target_bone_position,
@@ -79,7 +80,7 @@ class WorldSpaceCtrls(SetupOperator, bpy.types.Operator, WorldSpaceProperties):
 
     @classmethod
     def poll(cls, context):
-        return len(context.selected_objects) and context.object.mode == 'POSE'
+        return poll_pose_bones(cls, context)
 
     def prepare(self, context):
 
