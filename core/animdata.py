@@ -202,6 +202,86 @@ def keys_are_blended(owner):
     return any(len(track.strips) for track in anim_data.nla_tracks)
 
 
+def keys_are_values(owner):
+    """True when a key that Blender inserts for a property of ``owner`` gets
+    the value of the property, on the scene frame: the assigned action is not
+    played together with NLA tracks, and no strip is edited in tweak mode."""
+    anim_data = getattr(owner, "animation_data", None)
+    if anim_data is None or anim_data.action is None or anim_data.use_tweak_mode:
+        return False
+    return not anim_data.use_nla or len(anim_data.nla_tracks) == 0
+
+
+class KeyBatch:
+    """Keys that are collected during a bake and written to each F-curve in
+    one go after the last frame.
+
+    ``keyframe_insert`` finds the F-curve, converts the value for the NLA and
+    recalculates the whole curve for every key: a bake spent most of its time
+    there. ``add`` takes a key only when ``keyframe_insert`` would write the
+    value of the property into an F-curve that exists already, and returns
+    False otherwise, so that the caller keys it the usual way. ``write`` gives
+    the same keys as ``keyframe_insert``: an existing key on the frame keeps
+    its interpolation and handle types, a new one takes those of the key
+    before it."""
+
+    def __init__(self):
+        self.keys = {}
+        self.targets = {}
+
+    def add(self, owner, data_path, index, frame):
+        """Collect the key of ``data_path`` and ``index`` of ``owner`` on the
+        scene frame ``frame``, with the value the property has now."""
+        key = (owner, data_path, index)
+        if key not in self.targets:
+            self.targets[key] = self._target(owner, data_path, index)
+        target = self.targets[key]
+        if target is None:
+            return False
+        fcurve, source, attribute, is_array = target
+        value = getattr(source, attribute)
+        self.keys.setdefault(fcurve, []).append((frame, value[index] if is_array else value))
+        return True
+
+    def write(self):
+        """Write the collected keys and update each F-curve once."""
+        for fcurve, keys in self.keys.items():
+            points = fcurve.keyframe_points
+            for frame, value in keys:
+                points.insert(frame, value, options={'FAST'})
+            fcurve.update()
+        self.keys.clear()
+
+    @staticmethod
+    def _target(owner, data_path, index):
+        """The F-curve ``keyframe_insert`` would key, and where the value is
+        read: (F-curve, data, attribute, is_array). None when the key has to
+        go through ``keyframe_insert``."""
+        if not keys_are_values(owner):
+            return None
+        channelbag = channelbag_of(owner, owner.animation_data.action)
+        fcurve = channelbag.fcurves.find(data_path, index=index) if channelbag is not None else None
+        if fcurve is None or fcurve.lock or len(fcurve.sampled_points):
+            return None
+        prefix, _, attribute = data_path.rpartition(".")
+        if not attribute.isidentifier():
+            #a custom property, such as ["prop"]
+            return None
+        try:
+            source = owner.path_resolve(prefix) if prefix else owner
+            value = getattr(source, attribute)
+        except (ValueError, AttributeError):
+            return None
+        is_array = hasattr(value, "__len__") and not isinstance(value, str)
+        if is_array:
+            if index >= len(value):
+                return None
+            value = value[index]
+        if not isinstance(value, float):
+            return None
+        return fcurve, source, attribute, is_array
+
+
 def remove_unused_slots(action):
     """Remove the slots of ``action`` that no data-block uses."""
     if action is None:

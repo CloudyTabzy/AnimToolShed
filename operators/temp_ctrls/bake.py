@@ -33,6 +33,19 @@ from .fcurves import (
     paste_modifiers, remove_unnecessey_keyframes, replace_rot_mode, smartbake_add_fcurve, smartfcu,
 )
 
+class BakeOptions:
+    '''The faster ways of a bake. Both give the same keys as the plain way, and
+    the tests switch them off to compare (test_bake_keys.py)'''
+    __slots__ = ("batch_keys", "skip_unchanged_parents")
+
+    def __init__(self):
+        #write the keys of each F-curve in one go after the last frame (animdata.KeyBatch)
+        self.batch_keys = True
+        #no scene update after pasting a bone whose evaluated pose stays as it is (keeps_pose)
+        self.skip_unchanged_parents = True
+
+options = BakeOptions()
+
 def smartbake_to_ctrls(context, self, posebones, ctrls, ctrl_rig = None, distance = False):
     #Iterating over posebones
     #Getting all the fcurves from the posebones from all the layer actions
@@ -227,12 +240,10 @@ def get_ctrl_matrix(bone, fcu, smartfcurve, chain, bones_matrices, bones_goals =
     that is handed to it: they differ for a bone with Child Of constraints.'''
     
     org_obj_mat = smartfcurve.org_obj.matrix_world
+    #once for each bone or empty on a frame, not once for each of its F-curves
+    if bone in bones_matrices:
+        return True
     if type(bone) == bpy.types.PoseBone:
-        # if fcu.data_path in data_paths:
-        #     return True
-        if bone in bones_matrices:
-            return True
-        
         if bone.btc.setup == 'POLE' and chain:
             if not 'location' in fcu.data_path:
                 return False
@@ -292,12 +303,45 @@ def set_ctrl_matrix(bones, ctrls):
     bones_matrices = anim_tools.reorder_bones_matrices(bones_matrices, constrained)
     anim_tools.paste_bones_matrices(bones_matrices, constrained, goals = goals)
 
-def paste_matrices_by_level(bones_matrices, bones, ancestors_of):
+def repeats_its_result(con):
+    '''True for a constraint that gives the same pose when it is evaluated again on its own result:
+    one that copies, tracks or limits, at full influence and without an offset'''
+    if con.influence != 1.0 or not con.is_valid:
+        return False
+    if con.type in {'COPY_TRANSFORMS', 'COPY_ROTATION'}:
+        return con.mix_mode == 'REPLACE'
+    if con.type == 'COPY_LOCATION':
+        return not con.use_offset
+    if con.type == 'COPY_SCALE':
+        return not con.use_offset and not con.use_add
+    return con.type in {'DAMPED_TRACK', 'TRACK_TO', 'LOCKED_TRACK', 'LIMIT_LOCATION', 'LIMIT_ROTATION', 'LIMIT_SCALE'}
+
+def keeps_pose(bone, matrix, rig_has_ik):
+    '''True when giving the bone this matrix leaves its evaluated pose as it is, so that the bones below
+    it need no scene update before they get their own matrices. That is so when
+    - its last enabled constraint copies all the transforms of another bone or object at full influence,
+      as the constraint to its controller does while a setup is baked back: the pose does not depend on
+      the bone's own transforms, or
+    - the matrix is the pose the bone has now, and each of its constraints repeats its result.
+    A rig with IK keeps evaluating: the solver starts from the pose of the bones.'''
+    if rig_has_ik:
+        return False
+    constraints = [con for con in bone.constraints if con.enabled and con.influence > 0.0]
+    if constraints:
+        con = constraints[-1]
+        if con.type == 'COPY_TRANSFORMS' and con.influence == 1.0 and con.mix_mode == 'REPLACE' and con.is_valid:
+            return True
+        if not all(repeats_its_result(con) for con in constraints):
+            return False
+    return bone.matrix == matrix
+
+def paste_matrices_by_level(bones_matrices, bones, ancestors_of, keeps = lambda bone, matrix: False):
     '''Give the bones their matrices, parents before children.
 
     The matrix of a bone can only be set after the new pose of its parents was evaluated.
     Bones on the same level of the hierarchy never depend on each other, so the scene is
-    evaluated once for a level that needs it, not once for every bone.'''
+    evaluated once for a level that needs it, not once for every bone. A parent whose
+    evaluated pose stays as it is (keeps(bone, matrix)) needs no update.'''
     levels = dict()
     for bone in bones:
         levels.setdefault(len(ancestors_of(bone)), []).append(bone)
@@ -312,7 +356,12 @@ def paste_matrices_by_level(bones_matrices, bones, ancestors_of):
             if type(bone) != bpy.types.PoseBone:
                 bone.matrix_world = bones_matrices[bone]
             else:
-                bone.matrix = bones_matrices[bone]
+                matrix = bones_matrices[bone]
+                #asked before the matrix is set, while the bone still has its evaluated pose
+                unchanged = keeps(bone, matrix)
+                bone.matrix = matrix
+                if unchanged:
+                    continue
             waiting.add(bone)
 
 def smartbake_write_keyframes(scene, smartframes, smartfcus, chain = None, bake_ctrls = False, posebones = set()):
@@ -327,6 +376,17 @@ def write_keyframes(scene, smartframes, smartfcus, chain, bake_ctrls, posebones)
     # starttime = time.time()
     constrained = get_constrained_bones(smartfcus)
     posebones = set(posebones)
+    #the keys of the F-curves that can take them in one go, the rest go through keyframe_insert
+    keys = animdata.KeyBatch() if options.batch_keys else None
+
+    rigs_ik = dict()
+    def keeps(bone, matrix):
+        if not options.skip_unchanged_parents:
+            return False
+        rig = bone.id_data
+        if rig not in rigs_ik:
+            rigs_ik[rig] = any(con.type in {'IK', 'SPLINE_IK'} and con.enabled for pbone in rig.pose.bones for con in pbone.constraints)
+        return keeps_pose(bone, matrix, rigs_ik[rig])
 
     #The hierarchy does not change during the bake, look every bone up only once
     bones_ancestors = dict()
@@ -421,7 +481,7 @@ def write_keyframes(scene, smartframes, smartfcus, chain, bake_ctrls, posebones)
                     if p_bone in bones_matrices:
                         bones_to_paste[p_bone] = True
                 bones_to_paste[bone] = True
-            paste_matrices_by_level(bones_matrices, bones_to_paste, ancestors_of)
+            paste_matrices_by_level(bones_matrices, bones_to_paste, ancestors_of, keeps)
             pasted_bones.update(bones_to_paste)
 
         #Paste the matrix to the bones, and add keyframes to them
@@ -446,6 +506,8 @@ def write_keyframes(scene, smartframes, smartfcus, chain, bake_ctrls, posebones)
 
             #Add keyframes to all the fcurves of the bone
             for fcu in bone_fcus[bone]:
+                if keys is not None and keys.add(obj, fcu.data_path, fcu.array_index, frame):
+                    continue
                 groupname = fcu.group.name if fcu.group else ""
                 obj.keyframe_insert(fcu.data_path, index = fcu.array_index , frame = frame, group = groupname) #
 
@@ -455,6 +517,9 @@ def write_keyframes(scene, smartframes, smartfcus, chain, bake_ctrls, posebones)
                 con.influence = influence
 
         wm.progress_update(frame_index)
+
+    if keys is not None:
+        keys.write()
 
     #####add interpolations#####
     for smartfcurve in smartfcus.values():
