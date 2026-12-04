@@ -162,12 +162,6 @@ def mouse_hover_keyframe(self, event):
         self.update = True
         anim_tools.redraw_areas(['VIEW_3D'])
 
-def project_onto_view_plane(vector, view_matrix):
-    # Get the view direction from the view matrix
-    view_direction = view_matrix.to_quaternion() @ Vector((0.0, 0.0, -1.0))
-    # Project the vector onto the plane perpendicular to the view direction
-    projection = vector - vector.project(view_direction)
-    return projection
 
 def get_rotation_2d(self, context, initial_coord, new_coord, pivot_2d):
     '''rotation the points in 2d'''

@@ -160,6 +160,9 @@ Version 0.2.0, December 2026:
     widget.
 - `eval()` on stored strings was replaced by literal parsing.
 - `anim_tools.py`, `temp_ctrls.py` and `motion_path.py` became packages.
+- Commented-out code, unused functions and debug output were removed: the
+  copy matrix notification and the motion path no longer print to the
+  system console while they run.
 
 Restructuring of v0.1.6, December 2026:
 

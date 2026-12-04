@@ -61,7 +61,7 @@ def add_empty(context, source=None, nameextension = 'Ctrl_'):
     elif hasattr(source, 'matrix_world'):
         empty.matrix_world = source.matrix_world.to_4x4()
     
-    temp_col = create_scene_collection(empty)
+    create_scene_collection(empty)
 
     return empty
 
@@ -220,7 +220,6 @@ def add_root_bone(rig):
     
     #return only the root bone, otherwise it will return empty
     root_bone = None
-    root_org_bone = None
     found_root = False
      
     #check if the root bone is already in the rig, and if yes then return
@@ -245,7 +244,6 @@ def add_root_bone(rig):
             
         found_root = True
         root_bone = rig.data.edit_bones[posebone.name]
-        root_org_bone = posebone
 
     #add a new root bone
     if not root_bone:

@@ -273,16 +273,7 @@ class MULTIKEY_OT_Multikey(bpy.types.Operator):
       
     def execute(self, context):
         evaluate_value(self, context)
-        return {'FINISHED'} 
- 
-class MultikeyProperties(bpy.types.PropertyGroup):
-    
-    selectedbones: bpy.props.BoolProperty(name="Selected Bones", description="Affect only selected bones", default=True, options={'HIDDEN'})
-    handletype: bpy.props.BoolProperty(name="Keep handle types", description="Keep handle types", default=False, options={'HIDDEN'})
-    scale: bpy.props.FloatProperty(name="Scale Factor", description="Scale percentage of the average value", default=1.0, update = scale_value)
-    randomness: bpy.props.FloatProperty(name="Randomness", description="Random Threshold of keyframes", default=0.1, min=0.0, max = 1.0, update = random_value)
-    
-    #filters
+        return {'FINISHED'}
 
 classes = (ScaleValuesOp, MULTIKEY_OT_Multikey)
 

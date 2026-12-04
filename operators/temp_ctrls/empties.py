@@ -312,7 +312,7 @@ class BakeToEmpties(SetupOperator, bpy.types.Operator, WorldSpaceProperties):
         #constrain the root bone
         if session.root_ctrl and context.scene.btc.root_bone:
                 root_ref = obj.pose.bones[context.scene.btc.root_bone]
-                root_contsraint = constraint_add(session.root_ctrl, root_ref)
+                constraint_add(session.root_ctrl, root_ref)
                 #Assign the root setup to the original bone
                 root_ref.btc.setup = 'ROOT'
 

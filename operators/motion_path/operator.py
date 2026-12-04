@@ -468,8 +468,6 @@ class MotionPathOperator(bpy.types.Operator):
             return {'PASS_THROUGH'}
         
         except Exception as e:
-            # Log the error
-            print("Error:", e)
             context.scene.emp.motion_path = False
             quit_mp(self, context) 
             self.report({'ERROR'}, str(e) + '. Quitting Motion Paths')
@@ -679,7 +677,6 @@ def quit_mp(self, context):
     for obj_bonename in getattr(self, 'mp_bone_names', []):
         objname, bonename = obj_bonename
         if objname not in context.view_layer.objects:
-            print(objname, 'not found in objects')
             continue
         obj = context.view_layer.objects[objname]
         if 'atb_mp_name' in obj.keys():

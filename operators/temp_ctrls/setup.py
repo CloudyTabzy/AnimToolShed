@@ -23,7 +23,6 @@ import bpy
 from mathutils import Matrix
 import math
 import mathutils
-from ...core import animdata
 from ...core import library
 from ...core import quiet
 from .state import session
@@ -189,7 +188,7 @@ def child_prop(self, context):
     if session.rig.mode != 'EDIT':
         bpy.ops.object.mode_set(mode = 'EDIT')
     
-    child_ctrls = child_prop_edit(self)
+    child_prop_edit(self)
             
     bpy.ops.object.mode_set(mode = 'POSE')
     
@@ -247,13 +246,6 @@ def flip_posebone(context, ctrl, bone):
     ctrl.matrix_basis = new_matrix
     ctrl.matrix.translation = new_loc
 
-def fcurves_remove_bones(rig, bones):
-    bone_paths = [bone.path_from_id() for bone in bones]
-    fcurves = animdata.assigned_fcurves(rig)
-    for fcu in fcurves:
-        path = fcu.data_path.split('"].')[0] + ('"]')
-        if path in bone_paths:
-            fcurves.remove(fcu)
 
 def reset_root_bone_ref(self):
     if not self.root_object:

@@ -214,16 +214,6 @@ def restrict_range(start_cyclic, end_cyclic, restrict_start_point, restrict_end_
     
     return start_cyclic, end_cyclic
 
-def find_fcu_group(obj, path):
-    '''find the fcurve group '''
-    fcurves_container = animdata.channelbag_of(obj, animdata.assigned_action(obj))
-    if fcurves_container is None:
-        return None
-    for group in fcurves_container.groups:
-        for channel in group.channels:
-            if path == channel.data_path:
-                return group
-    return None
 
 def get_layer_properties(items):
     '''get all the layer properties to check if something has changed'''

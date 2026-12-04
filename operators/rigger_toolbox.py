@@ -502,6 +502,3 @@ def unregister():
     from bpy.utils import unregister_class
     for cls in classes:
         unregister_class(cls)
-    
-if __name__ == "__main__":
-    register()

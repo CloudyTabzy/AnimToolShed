@@ -477,7 +477,6 @@ def reverse_childof_constraint(source, matrix_source, constrained = None):
         return matrix_source #@ obj.matrix_world.inverted()
     
     offsets = []
-    offsets_lerp = []
     offset_inv = Matrix.Identity(4)
     offset_inv_lerp = Matrix.Identity(4)
 

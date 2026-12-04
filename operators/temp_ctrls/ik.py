@@ -732,7 +732,6 @@ class IK_Chain:
     def assign_child_ctrls(self, rig, ctrls_childs):
         '''assign all the child bones to the chain class'''
         posebones = rig.pose.bones
-        btc = bpy.context.scene.btc
         if self.ik_ctrl.name in ctrls_childs:
             self.ik_child_ctrl = posebones[ctrls_childs[self.ik_ctrl.name]]
             self.ik_child_ctrl_name = ctrls_childs[self.ik_ctrl.name]

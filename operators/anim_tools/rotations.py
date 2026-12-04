@@ -56,8 +56,6 @@ def rot_mode_to_channel(to_rot_mode):
 #################################################
 # actual euler filter
 
-def euler_to_string(e):
-    return "%.2f, %.2f, %.2f" % (r(e[0]), r(e[1]), r(e[2]))
 
 def degrees(a):
     return a / 360.0 * 2 * pi
@@ -68,8 +66,6 @@ def d(a):
 def r(a):
     return a / (2 * pi) * 360.0
 
-def wrap_angle(a):
-    return (a + pi) % (2 * pi) - pi
 
 def euler_distance(e1, e2):
     return abs(e1[0] - e2[0]) + abs(e1[1] - e2[1]) + abs(e1[2] - e2[2])

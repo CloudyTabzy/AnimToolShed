@@ -190,9 +190,6 @@ def clean_empty_ctrl_items(scene):
         else:
             i += 1
 
-def find_existing_ids(bones):
-    ids = {bone.btc.setup_id for bone in bones}
-    return ids
 
 def remove_id(rig, id):
     '''remove the ids from the ctrl setups'''

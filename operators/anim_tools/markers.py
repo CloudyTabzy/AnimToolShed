@@ -21,6 +21,7 @@
 
 import bpy
 import numpy as np
+import traceback
 from ...core import animdata
 from .common import draw_text_callback_px, redraw_areas
 from .filters import filter_properties
@@ -279,8 +280,8 @@ class Markers_Retimer(bpy.types.Operator):
                     bpy.app.driver_namespace.pop('markers_retimer_dh')
                 redraw_areas(['VIEW_3D'])
                 context.window_manager.event_timer_remove(self.timer)
-                    
-                print("Error:", e)
+
+                traceback.print_exc()
                 self.report({'ERROR'}, str(e) + '. Quitting RetimerMarkers')
                 return {'CANCELLED'}
 

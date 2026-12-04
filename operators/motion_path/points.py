@@ -388,9 +388,6 @@ def update_mp_points(self, context, frames, included = None, key = None, coord_3
 
         if self.bones_points[obj_bonename].shape[0] != stored_bones_points[obj_bonename][start_p : end_p].shape[0]:
             #checking if length is not equal and recalculating the whole path if it's not
-            print(f'length is not equal for {obj_bonename}')
-            print(f'selected objects {context.selected_objects} bones {context.selected_pose_bones}')
-            print(f'self.bones_points {self.bones_points[obj_bonename].shape[0]} stored_bones_points {stored_bones_points[obj_bonename][start_p : end_p].shape[0]}')
             frame_range_reset(self, context)
             get_mp_points(self, context, included)
             return
@@ -611,20 +608,6 @@ def get_mp_points(self, context, included = None):
     if self.frame_current != context.scene.frame_current_final:
         context.scene.frame_set(int(self.frame_current), subframe = self.frame_current %1)
 
-def check_camera_space(self, context, emp):
-    '''Switch to camera space once it's turned on'''
-    
-    if self.camera_space == emp.camera_space:
-        return False
-    if not context.scene.camera:
-        return False
-    
-    self.camera_space = emp.camera_space
-    get_mp_points(self, context)
-    update_keyframe_coords(self)
-    coords_2d_update(self, context)
-    self.update = True
-    return True
 
 def add_camera_space(self, context, obj_bonename):
     # Adding the camera matrix to the vectors

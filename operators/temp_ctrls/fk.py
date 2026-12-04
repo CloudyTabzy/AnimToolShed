@@ -113,7 +113,6 @@ class TempFK(SetupOperator, bpy.types.Operator):
             #without running tempctrl_shape_type, it is too early for it
             quiet.write(context.scene.btc, 'shape_type', 'CUBE')
             
-        wm = context.window_manager
         
         bake_layers_default(obj, context.scene)
         get_org_action(obj, self)
@@ -124,7 +123,6 @@ class TempFK(SetupOperator, bpy.types.Operator):
         
         self.shape_type = context.scene.btc.shape_type
         self.shape_size = context.scene.btc.shape_size
-        root_ctrl = None    
             
         session.rig, self.temp_col = add_ctrl_rig(session.selected)
         

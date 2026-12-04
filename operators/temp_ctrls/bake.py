@@ -266,21 +266,6 @@ def get_ctrl_matrix(bone, fcu, smartfcurve, chain, bones_matrices, bones_goals =
 
     return True
 
-def euler_filter_context_override():
-    context = bpy.context
-    window = context.window
-    screen = context.screen
-    #Storing the first area in the screen
-    old_area = screen.areas[0].type
-    area = screen.areas[0]
-    area.type = 'GRAPH_EDITOR'
-    region = area.regions[1]
-    
-    with context.temp_override(window=window, area=area, region=region):
-        bpy.ops.graph.euler_filter()
-    
-    #restoring the old area 
-    screen.areas[0].type = old_area
 
 def set_ctrl_matrix(bones, ctrls):
     '''Assigning matrix, in case the original armature has no action'''

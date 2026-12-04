@@ -21,7 +21,6 @@
 
 import bpy
 import numpy as np
-from .. import anim_tools
 from ...core import animdata
 
 def copy_modifiers(modifier):
@@ -286,34 +285,6 @@ def get_bone_fcurves(posebone):
 
     return transform_fcus
 
-def add_bone_fcurves(posebone, transform_fcus):
-    '''add new fcurves to a bone'''
-
-    #get the keyframes
-    bone_path = posebone.path_from_id()
-    obj = posebone.id_data
-    
-    rotation = anim_tools.rot_mode_to_channel(posebone.rotation_mode)
-          
-    transformations = ['location', rotation]
-    fcurves = animdata.fcurves_of(obj, animdata.assigned_action(obj), ensure=True)
-
-    for transform in transformations:
-        if transform in transform_fcus:
-            continue
-        if transform == 'rotation_quaternion' or transform == 'rotation_axis_angle':
-            array_len = 4
-        else:
-            array_len = 3
-
-        for i in range(array_len):
-            fcu = fcurves.new(data_path = bone_path + '.' + transform, index = i, group_name = posebone.name)
-            if transform not in transform_fcus:
-                transform_fcus.update({transform : [fcu]})
-            else:
-                transform_fcus[transform].append(fcu)
-            
-    return transform_fcus
 
 def get_transforms_array(posebone, track_filter = False):
     '''return a dictionary with all the transforms and array of the bone depending on its rotation mode'''
@@ -569,7 +540,8 @@ def get_smartframes(scene, smartfcus):
     return smartframes
 
 def remove_unnecessey_keyframes(smartfcurve):
-    '''remove unnecessey keyframes that were  created on extra index when using keyframe insert, usually on quaternions'''
+    '''Remove the keys inside the baked range that are not on one of the baked frames of this F-curve
+    (smartfcurve.all_frames), so that the curve keeps only the keys of the bake there'''
     keyframes = smartfcurve.fcu.keyframe_points
     if len(keyframes) == len(smartfcurve.all_frames) or not smartfcurve.all_frames:
         return    
@@ -587,20 +559,6 @@ def remove_unnecessey_keyframes(smartfcurve):
         else:
             i += 1
 
-def count_fcurve_ranges(obj, posebones):
-    
-    #get all the paths of the bones
-    bone_path_ids = [bone.path_from_id() for bone in posebones if bone.btc.setup_id]
-
-    frame_range = set()
-    fcurves = animdata.assigned_fcurves(obj)
-    for fcu in fcurves:
-        path = fcu.data_path.split('"].')[0] + ('"]')
-        if path not in bone_path_ids:
-            continue
-        frame_range.add(round(fcu.range()[0], 2))
-        frame_range.add(round(fcu.range()[1], 2))
-    return sorted(frame_range)       
 
 def check_for_actions(obj):
     '''checking if any action exist in the object, either active action or in the nla'''

@@ -121,7 +121,6 @@ def initialize_g_r_s(self, transform):
     '''set the attribute for the operator and reset the others'''
     
     op = {'G' : 'press', 'R' : 'rotate', 'S' : 'scale'}
-    text_dict = {'G' : 'Move Keyframes ', 'R' : 'Rotate Keyframes ', 'S' : 'Scale Keyframes '}
     if getattr(self, op[transform]):
         return
 
@@ -798,13 +797,6 @@ def move_handle_side(self, obj_bonename, distance, side, key):
             self.frames_distance[obj_bonename] = dict()
         self.frames_distance[obj_bonename][frame] = distance
 
-def move_handles_optimized(self, obj_bonename, distance, key):
-    """
-    Optimized version using getattr and sets for efficient frame processing.
-    """
-    # Move both sides
-    for side in ['r', 'l']:
-        move_handle_side(self, obj_bonename, distance, side, key)
 
 def cancel_update(self):
     '''Cancelling the operation, moving the points to their initial position'''

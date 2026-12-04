@@ -119,7 +119,6 @@ class WorldSpaceCtrls(SetupOperator, bpy.types.Operator, WorldSpaceProperties):
 
         bake_layers_default(obj, scene)
         
-        wm = context.window_manager
 
         get_org_action(obj, self)
         

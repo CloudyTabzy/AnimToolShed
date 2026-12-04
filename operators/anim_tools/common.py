@@ -53,12 +53,6 @@ def draw_text_callback_px(self, context):
     
     blf.draw(font_id, self.text)
 
-def is_writable(drv, attr):
-    try:
-        setattr(drv, attr, getattr(drv, attr))
-        return True
-    except:
-        return False
 
 def find_bone_in_datapath(datapath, context):
     #iterating over the bones path from id
@@ -84,11 +78,9 @@ def update_notification(self, context, event, esc = False, fade_out = True):
     '''notify with a modal operator that the matrix was being copied'''
     if not hasattr(self, 'draw_handle'):
         return {'FINISHED'}
-    print('update_notification')
-    
+
     #Quit from the notification
     if event.type in {'ESC'} or esc:
-        print('removing notification')
         bpy.types.SpaceView3D.draw_handler_remove(self.draw_handle, 'WINDOW')
 
         if context.area is not None:

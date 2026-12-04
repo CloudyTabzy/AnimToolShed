@@ -42,7 +42,6 @@ cursor_state = RelativeCursorState()
 def relative_cursor_frame(self, context):
     '''updating the cursor matrix after every frame change'''
     context = bpy.context
-    obj = context.object
     if context.selected_pose_bones:
         selected_items = context.selected_pose_bones
         attr = 'matrix'

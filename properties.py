@@ -243,10 +243,6 @@ def unregister():
     del bpy.types.Object.animtoolbox
     del bpy.types.Scene.animtoolbox
     del bpy.types.WindowManager.atb_ui
-    if hasattr(bpy.types.Object, 'keyframes_offset'):
-        del bpy.types.Object.keyframes_offset
-    if hasattr(bpy.types.PoseBone, 'keyframes_offset'):
-        del bpy.types.PoseBone.keyframes_offset
 
     for cls in reversed(classes):
         unregister_class(cls)
