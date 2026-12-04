@@ -30,10 +30,26 @@ from .channels import add_frame_offset, get_fcu_path
 from .coords import coords_2d_update, coords_cursor_offset
 
 def handles_selection_clear(self):
+    '''Deselect every handle. The handles of keys that stay selected are kept: get_handles drops the others'''
     self.bones_selected_handles_l.clear()
     self.bones_selected_handles_r.clear()
-    self.bones_handles_right.clear()
-    self.bones_handles_left.clear()
+
+def drop_unselected_handles(self):
+    '''Forget the handles of keys that are not selected any more, and deselect them'''
+    selected = self.bones_selected_keyframes
+    for handles in (self.bones_handles_right, self.bones_handles_left, self.bones_handles_frames, self.bones_handles_types):
+        for obj_bonename in list(handles):
+            frames = selected.get(obj_bonename, ())
+            for frame in [frame for frame in handles[obj_bonename] if frame not in frames]:
+                del handles[obj_bonename][frame]
+            if not handles[obj_bonename]:
+                del handles[obj_bonename]
+    for handles in (self.bones_selected_handles_r, self.bones_selected_handles_l):
+        for obj_bonename in list(handles):
+            frames = selected.get(obj_bonename, ())
+            handles[obj_bonename] = [frame for frame in handles[obj_bonename] if frame in frames]
+            if not handles[obj_bonename]:
+                del handles[obj_bonename]
 
 def align_handles(handle, other_handle, keyframe_coord, dist_len = None):
     '''Keep handles aligned - flip the handle distance from keyframe and use lerp to keep length'''
@@ -516,8 +532,12 @@ def path_point_at(self, obj_bonename, frame):
     i = min(max(math.floor(position), 0), len(points) - 2)
     return Vector(points[i]).lerp(Vector(points[i + 1]), position - i)
 
-def get_handles(self, context):
-    '''Getting the coordinates and frames of the handles'''
+def get_handles(self, context, only_missing = False):
+    '''Getting the coordinates and frames of the handles of the selected keys, and dropping those of the keys that
+    are not selected any more. Placing a handle evaluates the scene on its frame, twice for each key. After the keys
+    changed every handle is recalculated; only_missing, for a change of the selection, recalculates only the keys
+    that have no handles yet'''
+    drop_unselected_handles(self)
     if not self.bones_selected_keyframes:
         return
     if not bpy.context.scene.emp.handles:
@@ -525,6 +545,11 @@ def get_handles(self, context):
     scene = bpy.context.scene
     frame_current = scene.frame_current_final
     for obj_bonename, frames in self.bones_selected_keyframes.items():
+        if only_missing:
+            known = self.bones_handles_right.get(obj_bonename, {})
+            frames = [frame for frame in frames if frame not in known]
+            if not frames:
+                continue
         obj = bpy.context.view_layer.objects[obj_bonename[0]]
         bone = obj.pose.bones[obj_bonename[1]] if self.posemode else obj
         path, array_len = get_fcu_path(context, self.posemode, obj, obj_bonename[1])

@@ -206,8 +206,9 @@ def left_mouse_press(self, context):
             # If shift was not pressed then clear selection and create a new one
             clear_reselection(self, obj_bonename, key, frame, selection)
             
-    # Initialize in order to start moving the keyframes when dragging the mouse
-    get_handles(self, context)
+    # Initialize in order to start moving the keyframes when dragging the mouse. The handles of keys that were
+    # selected already are where they are drawn
+    get_handles(self, context, only_missing = True)
     coords_2d_update(self, context)
 
     initialize_g_r_s(self, 'G')
@@ -359,7 +360,7 @@ def edit_motion_path_update(self, context, event):
                 if not self.shift:
                     # Reselect a single frame if shift is not on
                     clear_reselection(self, obj_bonename, key, frame, selection)
-                    get_handles(self, context)
+                    get_handles(self, context, only_missing = True)
                     coords_2d_update(self, context)
                 cancel_update(self)
                 self.prev_event_value = event.value
@@ -630,7 +631,7 @@ def circle_select_keyframes(self, context, event):
             return True
         # Turn off on release. The whole stroke is one undo step
         elif event.value == 'RELEASE'and self.select_circle:
-            get_handles(self, context)
+            get_handles(self, context, only_missing = True)
             self.select_circle = False
             if self.select_circle_changed:
                 context.scene.emp.selected_keyframes = serialize_dict(self.bones_selected_keyframes)

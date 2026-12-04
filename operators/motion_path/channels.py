@@ -215,44 +215,42 @@ def restrict_range(start_cyclic, end_cyclic, restrict_start_point, restrict_end_
     return start_cyclic, end_cyclic
 
 
+#Values that Blender's evaluation writes into a strip, not settings of it: keying in a layer sets the time of the
+#strips below to the keyed time, and the influence is worked out for each frame unless it is animated
+EVALUATED_STRIP_VALUES = {'strip_time', 'influence'}
+
 def get_layer_properties(items):
-    '''get all the layer properties to check if something has changed'''
-    for item in items:
-        obj = item.id_data
-        layer_properties = []
-        if not obj.animation_data.use_nla:
-            return layer_properties
-        if not obj.animation_data.use_tweak_mode and obj.animation_data.action:
-            if obj.animation_data.action_influence == 1 and obj.animation_data.action_blend_type == 'REPLACE':
-                return layer_properties
-        if not len(obj.animation_data.nla_tracks):
-            return layer_properties
-        
-        layer_properties.append(obj.animation_data.action)
-        track_props = {'is_solo', 'mute'}
-        for track in obj.animation_data.nla_tracks:
-            layer_properties.append(track)
-            for prop in track_props:
-                layer_properties.append(prop)
+    '''get all the layer properties to check if something has changed: for each object of the path the action
+    (first, compare_obj_layers reads it there), how it is blended, and the settings of the tracks and strips'''
+    layer_properties = []
+    for obj in dict.fromkeys(item.id_data for item in items):
+        anim_data = obj.animation_data
+        if anim_data is None or not anim_data.use_nla or not len(anim_data.nla_tracks):
+            continue
+        layer_properties += [anim_data.action, anim_data.action_influence, anim_data.action_blend_type, anim_data.use_tweak_mode]
+        for track in anim_data.nla_tracks:
+            layer_properties += [track, track.is_solo, track.mute]
             if track.mute:
                 continue
             for strip in track.strips:
                 layer_properties.append(strip)
                 for prop in dir(strip):
+                    if prop in EVALUATED_STRIP_VALUES:
+                        continue
                     value = getattr(strip, prop)
                     if not isinstance(value, int) and not isinstance(value, float) and not isinstance(value, bool):
                         continue
                     if strip.is_property_readonly(prop):
                         continue
                     layer_properties.append(value)
-                
-    #get custom frame range property from anim layers addon
-    if hasattr(obj, 'Anim_Layers') and hasattr(obj, 'als') and len(obj.Anim_Layers):
-        layer = obj.Anim_Layers[obj.als.layer_index]
-        if hasattr(layer, 'frame_range'):
-            layer_properties.append(layer.frame_range)
-        elif hasattr(layer, 'custom_frame_range'):
-            layer_properties.append(layer.custom_frame_range)
+
+        #get custom frame range property from anim layers addon
+        if hasattr(obj, 'Anim_Layers') and hasattr(obj, 'als') and len(obj.Anim_Layers):
+            layer = obj.Anim_Layers[obj.als.layer_index]
+            if hasattr(layer, 'frame_range'):
+                layer_properties.append(layer.frame_range)
+            elif hasattr(layer, 'custom_frame_range'):
+                layer_properties.append(layer.custom_frame_range)
         
     return layer_properties
 

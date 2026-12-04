@@ -88,6 +88,8 @@ def mp_undo_check(self, context):
     
     get_mp_points(self, context)
     update_keyframe_coords(self)
+    #the keys can be back where they were before an edit, and the selection with them
+    get_handles(self, context)
     calculate_velocities(self, context)
     self.update = True
     return True

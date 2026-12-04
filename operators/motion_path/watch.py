@@ -324,6 +324,8 @@ def compare_bone_keys(self,context, event):
         update_mp_points(self, context, frames, None, None)
     else:
         get_mp_points(self, context)
+        #the handles of keys next to the changed ones change too
+        get_handles(self, context)
 
     calculate_velocities(self, context)
     update_keyframe_coords(self)

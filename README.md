@@ -185,6 +185,13 @@ Version 0.2.0, December 2026:
   - A key that a scaled strip plays between two frames has handles and takes
     a new handle type; a handle type chosen with no key selected is no longer
     applied to the next key; Shift pressed outside the view counts.
+  - The handles are drawn where the keys put them after an undo and after
+    the keys were changed in another editor. The path follows a change of
+    the influence of the action on top and a track played solo, and a drag in
+    a layer no longer recalculates the whole path afterwards. Pressing on one
+    of many selected keys, or adding one with Shift, no longer places the
+    handles of all of them again (with 40 keys in a heavy scene 73 ms became
+    under 2 ms).
   - With linked data in the selection the motion path starts on the rest and
     says what it leaves out and why, instead of failing with an error; it no
     longer starts on the bones of an override whose action is linked, and it
