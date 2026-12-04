@@ -175,10 +175,45 @@ def find_ctrl(bone, controls):
     
     return bone.ctrl
     
+def has_parent_control(editbone):
+    '''True when the bone follows a parent control that the chain controls made for it'''
+    parent = editbone.parent
+    return parent is not None and (parent.name == 'CTRL_' + editbone.name or parent.name.startswith('CTRL_' + editbone.name + '.'))
+
+def has_chain_target(obj, editbone):
+    '''True when the bone stretches to a control that the chain controls made: its own target, or the parent control
+    of the next bone when the two are at the same point'''
+    posebone = obj.pose.bones.get(editbone.name)
+    if posebone is None:
+        return False
+    return any(con.type == 'STRETCH_TO' and con.target == obj and con.subtarget.startswith(('TRGT_', 'CTRL_'))
+               and con.subtarget in obj.data.edit_bones for con in posebone.constraints)
+
 def add_controlers(self, obj, parents, targets):
     '''Create the edit bones of the chain controls, and parent the bones and the controls'''
     controls = set(parents + targets)
-    
+    edit_bones =  obj.data.edit_bones
+
+    #the controls first: when a bone has the name of a control already, Blender names the control apart, and the
+    #hierarchy has to use that name
+    for bone in controls:
+        editbone = edit_bones[bone.name]
+        ctrl = obj.data.edit_bones.new(bone.ctrl)
+        bone.ctrl = ctrl.name
+        ctrl.head = bone.point
+        ctrl.tail = bone.point
+        ctrl.tail[2] = bone.point[2] + (editbone.length / 3)
+        ctrl.bbone_x = editbone.bbone_x 
+        ctrl.bbone_z = editbone.bbone_z
+        ctrl.use_deform = False
+        if self.bone_align:
+            angle = 90 if self.align_90 else 0
+            bone_orientation(ctrl, editbone, angle)
+            if angle == 90:
+                ctrl.align_roll(editbone.vector)
+            else:
+                ctrl.roll = editbone.roll
+
     #create hierarchy
     for bone in controls:
         editbone = obj.data.edit_bones[bone.name]
@@ -195,26 +230,7 @@ def add_controlers(self, obj, parents, targets):
             bone.parent = find_ctrl(parentbone, controls)
         else:
             bone.parent = editbone.parent.name
- 
-        
-    edit_bones =  obj.data.edit_bones
-    for bone in controls:
-        editbone = edit_bones[bone.name]
-        ctrl = obj.data.edit_bones.new(bone.ctrl)          
-        ctrl.head = bone.point
-        ctrl.tail = bone.point
-        ctrl.tail[2] = bone.point[2] + (editbone.length / 3)
-        ctrl.bbone_x = editbone.bbone_x 
-        ctrl.bbone_z = editbone.bbone_z
-        ctrl.use_deform = False
-        if self.bone_align:
-            angle = 90 if self.align_90 else 0
-            bone_orientation(ctrl, editbone, angle)
-            if angle == 90:
-                ctrl.align_roll(editbone.vector)
-            else:
-                ctrl.roll = editbone.roll
-    
+
     #apply hierarchy
     for bone in parents:
         editbone = edit_bones[bone.name]
@@ -228,6 +244,32 @@ def add_controlers(self, obj, parents, targets):
             ctrl.parent = edit_bones[bone.parent]
          
     return controls
+
+def bbone_widgets(obj):
+    '''The bones whose curve is driven by other bones of the rig, by widgets from an earlier run or by drivers of
+    the rig's own, and the bones of those widgets: the widgets, their parents and the guides that stretch to them'''
+    driven, widgets = set(), set()
+    anim_data = obj.animation_data
+    for fcurve in (anim_data.drivers if anim_data is not None else ()):
+        if not fcurve.data_path.startswith('pose.bones["') or '"].bbone_' not in fcurve.data_path:
+            continue
+        for variable in fcurve.driver.variables:
+            variable_target = variable.targets[0]
+            if variable_target.id != obj or not variable_target.data_path.startswith('pose.bones["'):
+                continue
+            name = variable_target.data_path.split('"')[1]
+            if name in obj.data.bones:
+                widgets.add(name)
+                driven.add(fcurve.data_path.split('"')[1])
+    parts = set(widgets)
+    for name in widgets:
+        parent = obj.data.bones[name].parent
+        if parent is not None and parent.name.startswith('WGTB_parent_'):
+            parts.add(parent.name)
+    for posebone in obj.pose.bones:
+        if any(con.type == 'STRETCH_TO' and con.subtarget in widgets for con in posebone.constraints):
+            parts.add(posebone.name)
+    return driven, parts
 
 def pose_bbone_setup(bone, posebone):
     '''Give a widget bone its sphere shape, and leave it only the rotation around Y'''
@@ -252,15 +294,24 @@ class BboneWidgets(bpy.types.Operator):
     
     def execute(self, context):
         obj = context.object
-
-        obj.data.display_type = 'BBONE'
+        driven, widget_parts = bbone_widgets(obj)
 
         bones = []
         bpy.ops.object.mode_set(mode = 'EDIT')
+        #a bone that has its widgets keeps them, and a widget gets none of its own
+        selected = [bone.name for bone in obj.data.edit_bones if bone.select and bone.name not in widget_parts]
+        kept = [name for name in selected if name in driven]
+        if kept:
+            self.report({'INFO'}, 'Kept the widgets that %s had already' % ', '.join('"%s"' % name for name in kept))
+        selected = [name for name in selected if name not in driven]
+        if not selected:
+            bpy.ops.object.mode_set(mode = 'POSE')
+            return {'CANCELLED'}
+
+        obj.data.display_type = 'BBONE'
         obj.data.use_mirror_x = False
-        for bone in obj.data.edit_bones:
-            if not bone.select:
-                continue
+        for name in selected:
+            bone = obj.data.edit_bones[name]
             if bone.bbone_segments == 1:
                 bone.bbone_segments = 10
             bone.bbone_handle_type_start = 'TANGENT'
@@ -400,14 +451,28 @@ class ChainControls(bpy.types.Operator):
         parents = []
         bpy.ops.object.mode_set(mode = 'EDIT')
         edit_bones = bpy.context.selected_editable_bones
-        #create list of parent and target objects
-        for bone in edit_bones:       
+        #create list of parent and target objects. A bone keeps the controls it has from an earlier run
+        kept = []
+        for bone in edit_bones:
+            add_target = self.targets and not has_chain_target(obj, bone)
+            add_parent = self.parents and not has_parent_control(bone)
+            if (self.targets and not add_target) or (self.parents and not add_parent):
+                kept.append(bone.name)
+            if not add_target and not add_parent:
+                continue
             bone.use_connect = False
-            if self.targets:
+            if add_target:
                 targets.append(target(bone))
-            if self.parents:
-                parents.append(parent(bone))   
-               
+            if add_parent:
+                parents.append(parent(bone))
+
+        if not targets and not parents:
+            bpy.ops.object.mode_set(mode = 'POSE')
+            self.report({'INFO'}, 'The selected bones have their chain controls already')
+            return {'CANCELLED'}
+        if kept:
+            self.report({'INFO'}, 'Kept the chain controls that %s had already' % ', '.join('"%s"' % name for name in kept))
+
         controls = add_controlers(self, obj, parents, targets)    
         
         bpy.ops.object.mode_set(mode = 'POSE')

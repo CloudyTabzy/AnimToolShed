@@ -213,6 +213,12 @@ Version 0.2.0, December 2026:
   - Bendy bone widgets added again after their bones were deleted reuse the
     old widget objects at the new size, and each driver reads only the new
     widget.
+  - Running the bendy bone widgets or the chain controls again on bones that
+    have them adds no second set: those bones keep theirs, the widget bones get
+    none of their own, and a bone whose curve has drivers of the rig's own
+    keeps them. A chain control whose name a bone of the rig has already is
+    named apart, and the chain stretches to the new control instead of to that
+    bone.
 - `eval()` on stored strings was replaced by literal parsing.
 - `anim_tools.py`, `temp_ctrls.py` and `motion_path.py` became packages.
 - Commented-out code, unused functions and debug output were removed: the
