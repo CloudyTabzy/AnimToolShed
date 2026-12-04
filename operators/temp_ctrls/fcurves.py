@@ -62,6 +62,13 @@ def key_frames(fcu, owner):
     time = animdata.time_map(owner, fcu.id_data)
     return [round(time.to_scene(keyframe.co[0]), 2) for keyframe in fcu.keyframe_points]
 
+def scene_frames(fcu, time):
+    '''The scene frame of every key of the F-curve, in the order of the keys and rounded as the bake uses
+    them. time is the TimeMap of the curve. Read in one go: reading key.co for each key is slow on long curves'''
+    co = [0.0] * (2 * len(fcu.keyframe_points))
+    fcu.keyframe_points.foreach_get('co', co)
+    return [round(time.to_scene(key_time), 2) for key_time in co[0::2]]
+
 def get_framerange(fcu = None, owner = None):
     #get the start and end frames, in the time of the scene
     scene = bpy.context.scene
@@ -548,16 +555,12 @@ def remove_unnecessey_keyframes(smartfcurve):
     #Only the baked range is cleaned. Keys before and after it are animation that the bake did not touch
     baked_frames = set(smartfcurve.all_frames)
     first_frame, last_frame = min(baked_frames), max(baked_frames)
-    time = smartfcurve.key_time()
-    i = 0
-
-    while i < len(keyframes):
-        key = keyframes[i]
-        frame = round(time.to_scene(key.co[0]), 2)
+    #the frames are read once; after a removed key the others move up by one
+    removed = 0
+    for index, frame in enumerate(scene_frames(smartfcurve.fcu, smartfcurve.key_time())):
         if first_frame <= frame <= last_frame and frame not in baked_frames:
-            keyframes.remove(key)
-        else:
-            i += 1
+            keyframes.remove(keyframes[index - removed])
+            removed += 1
 
 
 def check_for_actions(obj):

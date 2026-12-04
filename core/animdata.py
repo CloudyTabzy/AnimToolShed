@@ -223,7 +223,9 @@ class KeyBatch:
     False otherwise, so that the caller keys it the usual way. ``write`` gives
     the same keys as ``keyframe_insert``: an existing key on the frame keeps
     its interpolation and handle types, a new one takes those of the key
-    before it."""
+    before it. From Python every new key is a selected bezier key with auto
+    clamped handles, whatever the preferences for new keys say, so an empty
+    F-curve takes all its keys in one call."""
 
     def __init__(self):
         self.keys = {}
@@ -247,10 +249,20 @@ class KeyBatch:
         """Write the collected keys and update each F-curve once."""
         for fcurve, keys in self.keys.items():
             points = fcurve.keyframe_points
-            for frame, value in keys:
-                points.insert(frame, value, options={'FAST'})
+            if not len(points) and self._apart(keys):
+                points.add(len(keys))
+                points.foreach_set("co", [number for key in keys for number in key])
+            else:
+                for frame, value in keys:
+                    points.insert(frame, value, options={'FAST'})
             fcurve.update()
         self.keys.clear()
+
+    @staticmethod
+    def _apart(keys):
+        """True when the frames rise and no two are close enough for ``insert``
+        to merge them into one key (closer than 0.01 frames)."""
+        return all(later[0] - earlier[0] >= 0.02 for earlier, later in zip(keys, keys[1:]))
 
     @staticmethod
     def _target(owner, data_path, index):

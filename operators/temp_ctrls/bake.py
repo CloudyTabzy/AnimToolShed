@@ -30,7 +30,7 @@ from .rig import find_pole_vector, get_bone_matrix
 from .fcurves import (
     add_missing_ctrl_smartfcurves, add_missing_fcurves, copy_modifiers, get_bone_layers_actions,
     get_enabled_keyframes, get_framerange, get_smartfcurve, get_smartframes, get_transforms_array, key_frames,
-    paste_modifiers, remove_unnecessey_keyframes, replace_rot_mode, smartbake_add_fcurve, smartfcu,
+    paste_modifiers, remove_unnecessey_keyframes, replace_rot_mode, scene_frames, smartbake_add_fcurve, smartfcu,
 )
 
 class BakeOptions:
@@ -515,15 +515,16 @@ def write_keyframes(scene, smartframes, smartfcus, chain, bake_ctrls, posebones)
         if not smartfcurve.interpolations:
             continue
         
-        time = smartfcurve.key_time()
-        for key in smartfcurve.fcu.keyframe_points:
+        keys = smartfcurve.fcu.keyframe_points
+        inbetweens = set(smartfcurve.inbetweens)
+        for index, frame in enumerate(scene_frames(smartfcurve.fcu, smartfcurve.key_time())):
             #skip inbetween keyframes
-            frame = round(time.to_scene(key.co[0]), 2)
-            if frame in smartfcurve.inbetweens:
+            if frame in inbetweens:
                 continue
             if frame not in smartfcurve.interpolations:
                 continue
 
+            key = keys[index]
             key.interpolation = smartfcurve.interpolations[frame]
             if key.interpolation != 'BEZIER':
                 continue
@@ -545,17 +546,19 @@ def fit_handles(p0, p1, p2, p3, t1, t2):
 def add_interpolations(smartfcus):
     #turn inbetween keyframes values to handles
     for smartfcurve in smartfcus.values():
+        inbetweens = set(smartfcurve.inbetweens)
+        if not inbetweens:
+            #nothing was baked between the keys: nothing to fit and nothing to remove
+            continue
         fcu = smartfcurve.fcu
         keys = fcu.keyframe_points
-        inbetweens = set(smartfcurve.inbetweens)
-        #The lists of the smartfcurve hold scene frames. The keys of an action in a moved strip are stored elsewhere
-        time = smartfcurve.key_time()
-        def scene_frame(key):
-            return round(time.to_scene(key.co[0]), 2)
+        #The lists of the smartfcurve hold scene frames. The keys of an action in a moved strip are stored elsewhere.
+        #Fitting changes only handles, so the frames of the keys are read once
+        frames = scene_frames(fcu, smartfcurve.key_time())
 
         i = 0
         while i < len(keys)-3:
-            frame = scene_frame(keys[i])
+            frame = frames[i]
             if frame not in smartfcurve.interpolations:
                 i +=1
                 continue
@@ -570,7 +573,7 @@ def add_interpolations(smartfcus):
                 continue
 
             #the next two keys have to be the inbetweens of this key, keys that are a frame apart have none
-            if scene_frame(keys[i+1]) not in inbetweens or scene_frame(keys[i+2]) not in inbetweens:
+            if frames[i+1] not in inbetweens or frames[i+2] not in inbetweens:
                 i +=1
                 continue
 
@@ -594,15 +597,12 @@ def add_interpolations(smartfcus):
             
             i += 3
             
-        # removing the inbetween keyframes
-        i = 0
-        
-        while i < len(keys):
-            key = keys[i]
-            if scene_frame(key) in inbetweens:
-                keys.remove(key)
-            else:
-                i += 1
+        # removing the inbetween keyframes, after a removed key the others move up by one
+        removed = 0
+        for index, frame in enumerate(frames):
+            if frame in inbetweens:
+                keys.remove(keys[index - removed])
+                removed += 1
         
 def smartbake(context, org_action, posebones, ids):
     '''Smart Bake back to the original controls'''

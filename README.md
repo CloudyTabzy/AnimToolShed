@@ -109,10 +109,10 @@ Version 0.2.0, December 2026:
     animation, and keeps euler rotations continuous.
   - Bones that have a constraint of their own (also together with a Child Of)
     come back with their motion unchanged.
-  - On a rig of 40 bones and 240 frames, creating the controllers is two to
-    three times as fast as in the original, and baking back eight to fifteen
-    times: the keys of each curve are written in one go, and a bone whose
-    pose stays as it is no longer waits for a scene update.
+  - On a rig of 40 bones and 240 frames, creating the controllers is about
+    three to six times as fast as in the original, and baking back eight to
+    sixteen times: the keys of each curve are written in one go, and a bone
+    whose pose stays as it is no longer waits for a scene update.
   - Smart Bake fits the curve after a key that came from another layer or
     from the controller.
   - "WorldSpace Empties" is greyed out in object mode, where it raised an
