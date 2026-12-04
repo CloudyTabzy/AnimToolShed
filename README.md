@@ -148,6 +148,12 @@ Version 0.2.0, December 2026:
   - It works on a channel that is at its default value, on a pose that is put
     back to zero, and on an armature in object mode.
   - The sliders skip objects without animation.
+- Rigger Toolbox
+  - Merge Rigs keeps every bone of the active rig once when more than two
+    rigs are merged, and ends in the mode it started in instead of edit mode.
+  - Bendy bone widgets added again after their bones were deleted reuse the
+    old widget objects at the new size, and each driver reads only the new
+    widget.
 - `eval()` on stored strings was replaced by literal parsing.
 - `anim_tools.py`, `temp_ctrls.py` and `motion_path.py` became packages.
 
