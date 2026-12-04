@@ -21,6 +21,7 @@
 
 import bpy
 from ...core import animdata
+from ...core import library
 import math
 from mathutils import Vector
 import numpy as np
@@ -597,10 +598,12 @@ def get_mp_points(self, context, included = None):
     
     context.view_layer.objects.active = active_obj
 
-    if self.posemode:
-        bpy.ops.pose.paths_clear(only_selected=False)
-    else:
-        bpy.ops.object.paths_clear(only_selected=False)
+    #Blender refuses to clear paths with an active object it cannot edit, or without one; it made no path for them
+    if active_obj is not None and library.is_editable(active_obj):
+        if self.posemode:
+            bpy.ops.pose.paths_clear(only_selected=False)
+        else:
+            bpy.ops.object.paths_clear(only_selected=False)
 
 
     #If it was originally on subframe then move back to the subframe

@@ -41,6 +41,9 @@ def blocked(obj):
     """Why the object or its keys cannot be changed, as a message for the
     user. None when they can."""
     if not is_editable(obj):
+        override = obj.override_library if obj is not None else None
+        if override is not None and override.is_system_override:
+            return '"%s" is a library override that is not editable. Make it editable in the Outliner to change it' % obj.name
         return '"%s" is linked from a library. Make a library override to change it' % obj.name
     anim_data = getattr(obj, "animation_data", None)
     action = anim_data.action if anim_data is not None else None

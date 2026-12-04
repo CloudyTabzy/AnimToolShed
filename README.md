@@ -183,6 +183,11 @@ Version 0.2.0, December 2026:
   - A key that a scaled strip plays between two frames has handles and takes
     a new handle type; a handle type chosen with no key selected is no longer
     applied to the next key; Shift pressed outside the view counts.
+  - With linked data in the selection the motion path starts on the rest and
+    says what it leaves out and why, instead of failing with an error; it no
+    longer starts on the bones of an override whose action is linked, and it
+    does not write keys into an action that is linked while it runs. It also
+    starts without an active object.
 - Relative cursor: switching it off, or disabling the add-on, removes its
   handlers and gives the pivot point back.
 - Multikey

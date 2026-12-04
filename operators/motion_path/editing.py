@@ -40,7 +40,7 @@ from .velocity import calculate_velocities
 from .notifications import check_notification, get_notification_text, remove_notification
 from .handles import (
     align_handles, get_distance, get_handles, get_rotation_difference, get_side_auto,
-    handles_frame_remove, handles_selection_clear, key_change, mp_update_keyframes,
+    handles_frame_remove, handles_selection_clear, key_change, keys_blocked, mp_update_keyframes,
 )
 from .points import add_distance_to_cyclic, add_distance_to_points, update_mp_points
 
@@ -296,6 +296,8 @@ def edit_motion_path_update(self, context, event):
                         
             key_frames = self.mp_bones_keys[obj_bonename]
             obj = context.view_layer.objects[obj_bonename[0]]
+            if keys_blocked(self, obj):
+                return True
             path, array_len = get_fcu_path(context, self.posemode, obj, obj_bonename[1])
             fcurves = animdata.assigned_fcurves(obj)
 
@@ -438,6 +440,13 @@ def apply_keyframe_movement(self, context, event, key, coord_3d):
     for obj_bonename, frames_distance in self.frames_distance.items():
         objname, bonename = obj_bonename
         obj = context.view_layer.objects[objname]
+        if keys_blocked(self, obj):
+            #the keys stay: the path and the handles go back to where they were before the drag
+            self.bones_points[obj_bonename] = copy.deepcopy(self.initial_bones_points[obj_bonename])
+            for handles, initial in ((self.bones_handles_right, self.initial_handles_right), (self.bones_handles_left, self.initial_handles_left)):
+                if obj_bonename in initial:
+                    handles[obj_bonename] = copy.deepcopy(initial[obj_bonename])
+            continue
         # if we are using an object then treat the object as a bone when getting the distance
         posebone = obj.pose.bones[bonename] if self.posemode else obj
         # get the distance from the initial coords

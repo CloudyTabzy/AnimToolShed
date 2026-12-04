@@ -22,6 +22,7 @@
 import bpy
 from .. import anim_tools
 from ...core import animdata
+from ...core import library
 import math
 import numpy as np
 from mathutils import Vector
@@ -191,6 +192,15 @@ def key_change(self, context, bone, obj_bonename, frame, change, key):
     blend = anim_tools.blend_of_keys(bone, transform, found, frame)
     return [change[i] / blend[fcu][1] if fcu is not None and blend[fcu][1] else 0.0 for i, fcu in enumerate(curves)]
 
+def keys_blocked(self, obj):
+    '''Why the keys of an object of the path cannot be changed now, reported to the user; None when they can. The
+    path leaves out what cannot be changed when it starts, but the action can be swapped for a linked one while it
+    runs, and Blender does not save keys of a linked action'''
+    reason = library.blocked(obj)
+    if reason is not None:
+        self.report({'WARNING'}, reason)
+    return reason
+
 def update_mp_handle_types(self, context, handle_value):
     '''update the values of the handles types from the motion path'''
     if not self.bones_selected_keyframes:
@@ -199,6 +209,8 @@ def update_mp_handle_types(self, context, handle_value):
     for obj_bonename, frames in self.bones_selected_keyframes.items():
         objname, bonename = obj_bonename
         obj = context.view_layer.objects[objname]
+        if keys_blocked(self, obj):
+            continue
         fcurves = animdata.assigned_fcurves(obj)
         path, array_len = get_fcu_path(context, self.posemode, obj, bonename)
         

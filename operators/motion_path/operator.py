@@ -92,6 +92,20 @@ def mp_undo_check(self, context):
     self.update = True
     return True
 
+def left_out_message(items):
+    '''Why the motion path leaves out these items, for the user'''
+    reasons = dict()
+    for item in items:
+        obj = item.id_data
+        reasons.setdefault(obj, [library.blocked(obj), 0])[1] += 1
+    parts = []
+    for obj, (reason, count) in reasons.items():
+        if isinstance(items[0], bpy.types.PoseBone):
+            parts.append('%d bone%s of "%s". %s' % (count, '' if count == 1 else 's', obj.name, reason))
+        else:
+            parts.append(reason)
+    return 'The motion path leaves out what it cannot change: ' + '; '.join(parts)
+
 # Operator with modal and draw handler
 class MotionPathOperator(bpy.types.Operator):
     
@@ -201,11 +215,20 @@ class MotionPathOperator(bpy.types.Operator):
         
         #get rid of the items that don't have animation data
         self.items = [item for item in self.items if item.id_data.animation_data]
+        #and of the items whose keys cannot be changed: Blender does not save keys of linked data, and does not
+        #calculate the path of a linked object
+        left_out = [item for item in self.items if not library.can_change(item.id_data)]
+        self.items = [item for item in self.items if library.can_change(item.id_data)]
 
         if not self.items:
             emp.motion_path = False
-            self.report({'INFO'}, 'The selection has no animation to draw a motion path for')
+            if left_out:
+                self.report({'WARNING'}, left_out_message(left_out))
+            else:
+                self.report({'INFO'}, 'The selection has no animation to draw a motion path for')
             return {'CANCELLED'}
+        if left_out:
+            self.report({'WARNING'}, left_out_message(left_out))
 
         #Only once it is certain that the tool starts
         add_app_handlers()
