@@ -1,0 +1,248 @@
+# ***** BEGIN GPL LICENSE BLOCK *****
+#
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the GNU General Public License
+# as published by the Free Software Foundation; either version 2
+# of the License, or (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software Foundation,
+# Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301, USA.
+#
+# ***** END GPL LICENCE BLOCK *****
+
+"""Screen coordinates of the path keys, and what is under the mouse."""
+
+import bpy
+import bpy_extras.view3d_utils
+from .. import anim_tools
+from mathutils import Vector
+from mathutils import Matrix
+import numpy as np
+
+def coords_2d_update(self, context):
+    '''update the 2d coordinates from the 3d coordinates, when the screen moves'''
+    self.coords2d_ranges = []
+    self.coords2d_bones_frames = dict()
+    self.coords2d_handles_r = dict()
+    self.coords2d_handles_l = dict()
+    #when pressing ctrl, use all points to hover, for adding new keyframe points
+    if self.ctrl:
+        self.coords2d_bones_frames = coords_2d_add(self, context, self.bones_allframes_coords)
+        # bones_frames_coords = self.bones_allframes_coords
+    else:
+        #otherwise get only the keyframes
+        self.coords2d_bones_frames = coords_2d_add(self, context, self.bones_keyframes_coords)
+        #and coordinates of the handles
+        if self.bones_handles_right:
+            self.coords2d_handles_r = coords_2d_add(self, context, self.bones_handles_right)
+            self.coords2d_handles_l = coords_2d_add(self, context, self.bones_handles_left)
+
+def coords_2d_add(self, context, bones_frames_coords):
+    '''Get all the coordinates withing the range value from keys or handles'''
+    range_value = self.range_value
+    coords2d_bones_frames = dict()
+    for obj_bonename, keyframes_coords in bones_frames_coords.items():
+        for frame, coord_3d in keyframes_coords.items():
+            coord_2d = bpy_extras.view3d_utils.location_3d_to_region_2d(self.region, self.region_data, coord_3d)
+            if not coord_2d:
+                continue
+            coord_2d = tuple(coord_2d)
+            coord_x = int(coord_2d[0])
+            coord_y = int(coord_2d[1])
+            #continue if the coordinates are out of the screen
+            if coord_x < 0 or coord_y < 0:
+                continue
+            # adding all the range values from each point based on the range values
+            self.coords2d_ranges += [(x, y) for x in range(coord_x - range_value, coord_x + range_value + 1) 
+                                    for y in range(coord_y - range_value, coord_y + range_value + 1)]
+            if coord_2d in coords2d_bones_frames:
+                bone_frame = coords2d_bones_frames[coord_2d]
+                bone_frame.update({obj_bonename : frame})
+                coords2d_bones_frames.update({coord_2d : bone_frame})
+            else:
+                bone_frame = {obj_bonename: frame}
+                coords2d_bones_frames.update({coord_2d : bone_frame})
+    return coords2d_bones_frames
+
+def get_keyframe_coord2d(self):
+    '''get the coordinates frame and bone where the mouse is currently hovering'''
+    if (int(self.mouse_x), int(self.mouse_y)) in self.coords2d_ranges:
+        
+        #get both coordinates for the keyframes and for the handles
+        coords2d_bones_frames = self.coords2d_bones_frames.copy()
+        if self.coords2d_handles_r or self.coords2d_handles_l:
+            coords2d_bones_frames.update(self.coords2d_handles_r.copy())
+            coords2d_bones_frames.update(self.coords2d_handles_l.copy())
+        
+        #creating a dict with the coords and difference from mouse, using the difference as the key to find the coord
+        coords_2d_dict = dict()
+        for coord_2d, bone_frame in coords2d_bones_frames.items():              
+            x_diff = abs(int(self.mouse_x) - int(coord_2d[0]))
+            y_diff = abs(int(self.mouse_y) - int(coord_2d[1]))
+            #get all the coords that are inside the range
+            if x_diff <= self.range_value and y_diff <= self.range_value:
+                coords_2d_dict.update({(x_diff, y_diff) : coord_2d})
+                
+        if coords_2d_dict:
+            #compare the coords in the range value to see which one is the closest to the mouse
+            coord_2d_key = min(coords_2d_dict.keys())
+            coord_2d = coords_2d_dict[coord_2d_key]
+            return coord_2d, coords2d_bones_frames[coord_2d]
+        
+    return None, None
+
+def mouse_hover_keyframe(self, event):
+    '''get the property that recognizes when the mouse is hovering on a frame'''
+    if self.press or self.scale or self.rotate:
+        return
+    if (int(self.mouse_x), int(self.mouse_y)) not in self.coords2d_ranges:
+        if any(self.hover_bone_frame.values()):
+            #give None to all the hover values when the mouse is out of range
+            self.hover_bone_frame = {key : None for key in self.hover_bone_frame.keys()}
+            self.current_hover_frame = (None, None)
+            self.update = True
+            anim_tools.redraw_areas(['VIEW_3D'])
+        return
+    
+    coords_2d, bone_frame = get_keyframe_coord2d(self)
+
+    if bone_frame is None:
+        return
+    
+    if coords_2d in self.coords2d_bones_frames:
+        self.hover_bone_frame = {key : bone_frame if key == 'keyframe' else None for key in self.hover_bone_frame.keys()}
+        key = 'keyframe'
+    elif coords_2d in self.coords2d_handles_r:
+       self.hover_bone_frame = {key : bone_frame if key == 'handle_r' else None for key in self.hover_bone_frame.keys()}
+       key = 'handle_r'
+    elif coords_2d in self.coords2d_handles_l:
+        self.hover_bone_frame = {key : bone_frame if key == 'handle_l' else None for key in self.hover_bone_frame.keys()}
+        key = 'handle_l'
+
+    frame = next(iter(bone_frame.values()))
+
+    # Make sure to update the motion path ONLY when leaving the current hovered frame
+    # Or getting closer to another frame, or switching from keyframe to handle
+    if self.current_hover_frame[0] != key or self.current_hover_frame[1] != frame:
+        self.current_hover_frame = (key, frame)
+        self.update = True
+        anim_tools.redraw_areas(['VIEW_3D'])
+
+def project_onto_view_plane(vector, view_matrix):
+    # Get the view direction from the view matrix
+    view_direction = view_matrix.to_quaternion() @ Vector((0.0, 0.0, -1.0))
+    # Project the vector onto the plane perpendicular to the view direction
+    projection = vector - vector.project(view_direction)
+    return projection
+
+def get_rotation_2d(self, context, initial_coord, new_coord, pivot_2d):
+    '''rotation the points in 2d'''
+    new_coord_2d = bpy_extras.view3d_utils.location_3d_to_region_2d(self.region, self.region_data, new_coord)
+    initial_coord_2d = bpy_extras.view3d_utils.location_3d_to_region_2d(self.region, self.region_data, initial_coord)
+    
+    vector1_2d = initial_coord_2d - pivot_2d
+    vector2_2d = new_coord_2d - pivot_2d
+    
+    angle = vector1_2d.angle(vector2_2d)
+    
+    #check the direction it should rotate
+    cross_product = vector1_2d.x * vector2_2d.y - vector1_2d.y * vector2_2d.x
+    if cross_product > 0:
+        angle *= -1
+        
+    rotation_matrix = Matrix.Rotation(angle, 2, 'Z')
+    
+    return rotation_matrix, angle
+
+def unpack_hover_frame(self):
+    for key, value in self.hover_bone_frame.items():
+        if value is None:
+            continue
+        obj_bonename, frame = next(iter(value.items()))
+        
+        if key == 'keyframe':
+            selection = self.bones_selected_keyframes
+            coord_3d = self.bones_keyframes_coords[obj_bonename].get(frame)
+        elif key == 'handle_r':
+            selection = self.bones_selected_handles_r
+            coord_3d = self.bones_handles_right[obj_bonename].get(frame)
+        elif key == 'handle_l':
+            selection = self.bones_selected_handles_l
+
+            coord_3d = self.bones_handles_left[obj_bonename].get(frame)
+        break
+
+    return  obj_bonename, key, frame, selection, coord_3d
+
+def coords_cursor_offset(item, coord):
+    if 'mp_cursor_offset' not in item.keys():
+        return
+    coord += Vector(item['mp_cursor_offset'])
+
+def add_cursor_offset(self, context, obj_bonename, item):
+    '''Currently still not applied since the motion path is having only the information of location
+    Can maybe add it after including also rotations'''
+    if not context.scene.emp.cursor_offset:
+        if 'mp_cursor_offset' in item.keys():
+            del item['mp_cursor_offset']
+        return
+    
+    if 'mp_cursor_offset' not in item.keys():
+        c_loc = context.scene.cursor.matrix.translation
+        if type(item) == bpy.types.PoseBone:
+            if context.scene.emp.channels == 'HEADS':
+                item_loc = item.head
+            else:
+                item_loc = item.tail
+        else:
+            item_loc = item.matrix_world.translation
+    
+        item['mp_cursor_offset'] = c_loc - item_loc
+
+    if self.camera_space:
+        cam = context.scene.camera
+        M_cam = np.array(cam.matrix_world, dtype=np.float32)
+        # Getting the camera orientation from its matrix
+        R = np.array(M_cam[:3, :3], dtype=np.float32)
+        
+        if self.cursor_offset and 'mp_cursor_offset' in item:
+            # Add the camera space to the cursor offset
+            cursor_offset_cam = item['mp_cursor_offset'] @ R
+            # Adding the cursor offset to the camera space points
+            self.camspace_points[obj_bonename] += cursor_offset_cam
+
+    distance = item['mp_cursor_offset']
+
+    self.bones_points[obj_bonename] = self.bones_points[obj_bonename] + distance
+
+def update_keyframe_coords(self):
+    '''Updating the keyframes coords, this comes always after updating the mp points'''
+    self.bones_keyframes_coords = dict()
+
+    for obj_bonename, points in self.bones_points.items():
+        keyframes = self.mp_bones_keys[obj_bonename]
+        start = self.avz_frame_start[obj_bonename]
+        keyframes_coords = dict()
+
+        # Generate frame numbers as a NumPy array
+        frames = np.arange(start, start + len(points))
+
+        # Boolean mask for frames that exist in keyframes
+        mask = np.isin(frames, keyframes)
+        
+        # Filter frames and corresponding coords
+        valid_frames = frames[mask] 
+        # valid_coords = points[mask] 
+        
+        # Vectorized dictionary creation using zip, converting to int values to be used later with Json
+        # keyframes_coords = {int(f): np.copy(coords) for f, coords in zip(valid_frames, valid_coords)}
+        keyframes_coords = {int(f): points[i] for f, i in zip(valid_frames, valid_frames - start)}
+        
+        self.bones_keyframes_coords[obj_bonename] = keyframes_coords

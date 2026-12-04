@@ -1,0 +1,645 @@
+# ***** BEGIN GPL LICENSE BLOCK *****
+#
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the GNU General Public License
+# as published by the Free Software Foundation; either version 2
+# of the License, or (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software Foundation,
+# Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301, USA.
+#
+# ***** END GPL LICENCE BLOCK *****
+
+"""Copy and paste of world and relative matrices, on one frame or baked over a range."""
+
+import bpy
+from mathutils import Matrix
+from ...core import animdata
+from .common import notification_invoke, update_notification
+from .filters import filter_matrix_properties
+from .rotations import add_inbetweens, add_interpolations, compatible_rotation, set_auto_handles
+from .keyframes import add_keyframe, get_fcu_inbetweens, get_locked_fcus
+
+def get_frame_range(context, obj):
+
+    def selected_frame_range(frame_range):
+        smartframes = set()
+
+        if obj.mode == 'POSE':
+            bones_paths = [bone.path_from_id() for bone in context.selected_pose_bones if bone.name in obj.pose.bones]
+        fcurves = animdata.assigned_fcurves(obj)
+
+        for fcu in fcurves:
+            path = fcu.data_path.split('"].')[0] + '"]'
+            if obj.mode == 'POSE' and path not in bones_paths:
+                continue
+            for keyframe in fcu.keyframe_points:
+                smartframes.add(round(keyframe.co[0], 2))
+                if keyframe.select_control_point:
+                    frame_range.append(round(keyframe.co[0], 2))
+
+        return smartframes
+
+    #get the frame range
+    frame_range = []
+    inbetweens = []
+    atb = context.scene.animtoolbox
+    if atb.range_type == 'CURRENT':
+        frame_range = [context.scene.frame_current]
+        
+    elif atb.range_type == 'RANGE':
+        #make sure that the first frame is before the second
+        if atb.bake_frame_start > atb.bake_frame_end:
+            atb.bake_frame_start = atb.bake_frame_end
+        frame_range = list(range(atb.bake_frame_start, atb.bake_frame_end+1))
+    
+    elif obj.animation_data is None:
+        return frame_range, inbetweens
+    elif obj.animation_data.action is None:
+        return frame_range, inbetweens
+    
+    elif atb.range_type == 'SELECTED_RANGE':
+        # Create a list of a keyframes between the first selected keyframes and the last selected one
+        selected_frame_range(frame_range)
+        if frame_range:
+            frame_range = list(range(int(min(frame_range)), int(max(frame_range))+1))
+
+    elif atb.range_type == 'SELECTED':
+
+        smartframes = selected_frame_range(frame_range)
+        smartframes = sorted(smartframes)
+        frame_range = sorted(set(frame_range))
+        
+        #getting the inbetweens
+        smartframes += add_inbetweens(list(smartframes))
+        smartframes = sorted(smartframes)
+
+        #getting the inbetweens within the frame range
+        inbetweens = []
+        for frame in frame_range:
+            index = smartframes.index(frame)
+            if frame == smartframes[-1]:
+                continue
+            if smartframes[index+1] in frame_range or smartframes[index+2] in frame_range:
+                continue
+            inbetweens.append(smartframes[index+1])
+            inbetweens.append(smartframes[index+2])
+        #merge inbetweens into the frame range
+        # frame_range = sorted(frame_range + inbetweens)
+
+    return frame_range, inbetweens
+
+class MatrixClipboard:
+    '''What the copy operators keep for the paste operators.
+
+    Only names and matrices are stored, never bones or objects, so the
+    clipboard stays valid after an undo or when the scene changes.'''
+
+    def __init__(self):
+        self.clear_world()
+        self.clear_relative()
+
+    def clear_world(self):
+        self.world = None           # matrix for items that were not copied themselves
+        self.world_items = {}       # {object name: matrix} or {object name: {bone name: matrix}}
+
+    def clear_relative(self):
+        self.relative = None        # distance for items that were not copied themselves
+        self.relative_items = {}    # {object name: matrix} or {object name: {bone name: matrix}}
+        self.source_name = None     # the active bone or object the distances are measured from
+        self.source_rig_name = None # the armature of the source bone, None when the source is an object
+
+    @staticmethod
+    def find(items, obj_name, bone_name = None):
+        '''The matrix stored for an object or one of its bones, or None'''
+        stored = items.get(obj_name)
+        if isinstance(stored, dict):
+            return stored.get(bone_name)
+        return stored if bone_name is None else None
+
+clipboard = MatrixClipboard()
+
+class CopyMatrix(bpy.types.Operator):
+    """Copy the matrix of the selection and store it"""
+    bl_idname = "anim.copy_matrix"
+    bl_label = "Copy"
+    bl_options = {'REGISTER', 'UNDO'}
+    
+    @classmethod
+    def poll(cls, context):
+        return context.object is not None
+    
+    def invoke(self, context, event):
+        
+        notification_invoke(self, context)
+        context.window_manager.modal_handler_add(self)
+        self.execute(context)
+        return {'RUNNING_MODAL'}
+    
+    def modal(self, context, event):
+        
+        return_modal = update_notification(self, context, event)
+                
+        return return_modal
+            
+    def execute(self, context):
+        clipboard.clear_world()
+        
+        for obj in context.selected_objects:
+            if obj.mode == 'POSE':
+                if not context.selected_pose_bones:
+                    return {'CANCELLED'}
+                for bone in context.selected_pose_bones:
+                    if bone.id_data != obj:
+                        continue
+
+                    bone_matrix = obj.matrix_world @ bone.matrix.copy()
+                    clipboard.world_items.setdefault(obj.name, dict())[bone.name] = bone_matrix
+                        
+                    #the active bone is pasted to bones that were not copied; any bone will do when the active one is not selected
+                    if bone == context.active_pose_bone or clipboard.world is None:
+                        clipboard.world = bone_matrix
+                
+            else:
+                clipboard.world = obj.matrix_world.copy()
+                clipboard.world_items[obj.name] = clipboard.world
+
+        return {'FINISHED'}
+
+class PasteMatrix(bpy.types.Operator):
+    """paste the matrix of the selection"""
+    bl_idname = "anim.paste_matrix"
+    bl_label = "Paste"
+    bl_options = {'REGISTER', 'UNDO'}
+    
+    @classmethod
+    def poll(cls, context):
+        return context.object is not None
+    
+    def execute(self, context):
+        matrix = clipboard.world
+        if matrix is None:
+            self.report({'INFO'}, 'Copy a matrix first')
+            return {'CANCELLED'}
+        scene = context.scene
+        frame_current_final = scene.frame_current_final
+        
+        bones_prevrot = dict()
+        constrained = set()
+        #constraint evaluation is
+        # con.target.matrix_world.copy() @ con.inverse_matrix @ basis
+        #to flip it I use
+        # con.inverse_matrix.inverted() @ con.target.matrix_world.copy().inverted() @ matrix
+        # to find the basis (Matrix.Identity(4) + con.target.matrix_world @ con.inverse_matrix).inverted() @ (2 * matrix)
+        
+        #finding the influence
+        # using for location and rotation obj.matrix_basis = (Matrix.Identity(4) + 0.3 * (con.target.matrix_world @ con.inverse_matrix - Matrix.Identity(4))).inverted() @ matrix
+        # using for scale obj.matrix_basis = (Matrix.Identity(4).lerp(offset, 0.7)).inverted() @ matrix
+        #formula for the rest of the constraints
+        # diff = basis.inverted() @ obj.matrix_parent_inverse.inverted() @ obj.parent.matrix_world.inverted() @ matrix_world 
+        # obj.matrix_basis = obj.matrix_parent_inverse.inverted() @ obj.parent.matrix_world.inverted() @ matrix @ diff.inverted()
+           
+        #apply the new matrix with the difference
+        for obj in context.selected_objects:
+            frame_range, inbetweens = get_frame_range(context, obj)
+            fcu_inbetweens = dict()
+
+            # Checking for locked fcurves before iterating
+            locked_fcus = get_locked_fcus(obj)
+            
+
+            for frame in sorted(frame_range + inbetweens):
+                scene.frame_set(int(frame), subframe = frame % 1)
+                if obj.mode == 'POSE':
+                    #first get all the bones and matrices before writing back
+                    bones_matrices = dict()
+                    for bone in context.selected_pose_bones:
+                        if bone.id_data != obj:
+                            continue
+                        matrix_copied = clipboard.find(clipboard.world_items, obj.name, bone.name)
+                        if matrix_copied is None:
+                            matrix_copied = matrix
+                        
+                        matrix_copied = obj.matrix_world.inverted() @ matrix_copied
+                        #Store the matrices for each bone that will use it
+                        matrix_copied = reverse_childof_constraint(bone, matrix_copied, constrained)
+                        
+                        #use matrix for bones without constraints
+                        bones_matrices.update({bone : matrix_copied})
+                        
+                    #Reordering the bones, so that we apply first the matrix offset to the constrained bones
+                    bones_matrices = reorder_bones_matrices(bones_matrices, constrained)
+
+                    paste_bones_matrices(bones_matrices, constrained)
+
+                    #adding the keyframes
+                    for bone in bones_matrices.keys():
+                        paste_keyframes_get_inbetweens(scene, bone, inbetweens, frame, frame_range, fcu_inbetweens, locked_fcus, bones_prevrot)
+                        
+                else:
+                    target = obj
+                    #drivers, constraints = rec_drivers_constraints(target)
+                    matrix_copied = reverse_childof_constraint(target, matrix, constrained)
+                    if target not in constrained:
+                        matrix_copied = filter_matrix_properties(context, target.matrix_world, matrix_copied)
+                    target.matrix_world = matrix_copied
+                    
+                    if target in constrained:
+                        context.view_layer.update()
+                        matrix_copied = reverse_constraint_offset(target.matrix_world, matrix_copied)
+                        target.matrix_world = filter_matrix_properties(context, target.matrix_world, matrix_copied)
+                    
+                    paste_keyframes_get_inbetweens(scene, target, inbetweens, frame, frame_range, fcu_inbetweens, locked_fcus, bones_prevrot)
+            
+            if len(frame_range) > 1:
+                if inbetweens:
+                    add_interpolations(fcu_inbetweens.keys(), fcu_inbetweens, frames  = frame_range[:-1])
+                else:
+                    set_auto_handles(fcu_inbetweens.keys(), frame_range)
+            
+        if context.scene.frame_current_final != frame_current_final:
+            scene.frame_current = int(frame_current_final)
+            scene.frame_subframe = frame_current_final % 1
+            
+        #Turn off markers frame range if it' activated
+        if context.scene.animtoolbox.bake_frame_range:
+            context.scene.animtoolbox.bake_frame_range = False
+        return {'FINISHED'}
+
+class CopyRelativeMatrix(bpy.types.Operator):
+    """Copy the relative distance matrix from active between two objects or bones"""
+    bl_idname = "anim.copy_relative_matrix"
+    bl_label = "Copy_Relative_Matrix"
+    bl_options = {'REGISTER', 'UNDO'}
+    
+    @classmethod
+    def poll(cls, context):
+        return context.object is not None
+    
+    def invoke(self, context, event):
+        obj = context.object
+        if context.selected_pose_bones:
+            if len(context.selected_pose_bones) < 2 and len(context.selected_objects)  < 2:
+                return {'CANCELLED'}
+        else:
+            if len(context.selected_objects)  < 2:
+                return {'CANCELLED'}
+            
+        selection = context.active_pose_bone.name if context.active_pose_bone and obj.mode == 'POSE' else context.active_object.name
+        notification_invoke(self, context, text = 'Copy Matrix relative to ' + selection)
+        context.window_manager.modal_handler_add(self)
+        self.execute(context)
+        
+        return {'RUNNING_MODAL'}
+    
+    def modal(self, context, event):
+        
+        return_modal = update_notification(self, context, event)       
+        return return_modal
+    
+    def execute(self, context):
+        clipboard.clear_relative()
+        
+        #get the source bone or object
+        if context.active_pose_bone:
+            source_active = context.active_pose_bone
+            clipboard.source_rig_name = source_active.id_data.name
+            source_matrix = source_active.matrix            
+        else:
+            source_active = context.active_object
+            source_matrix = source_active.matrix_world
+
+        clipboard.source_name = source_active.name
+        
+        for obj in context.selected_objects:
+            if obj.type == 'ARMATURE':
+                #Get the distance from the selected bones
+                for bone_relative in obj.pose.bones:
+                    if not bone_relative.select:
+                        continue
+                    if bone_relative == source_active:
+                        continue
+                    
+                    #Adding the offset from the armature transform both for the active and relative
+                    rig_offset = obj.matrix_world
+                    if source_active.id_data.type == 'ARMATURE':
+                        rig_offset = source_active.id_data.matrix_world.inverted() @ rig_offset
+                        
+                    matrix_dist = source_matrix.inverted() @ rig_offset @ bone_relative.matrix
+
+                    #store each bone matrix distance by object and bone name
+                    clipboard.relative = matrix_dist
+                    clipboard.relative_items.setdefault(obj.name, dict())[bone_relative.name] = matrix_dist
+
+            else:
+                if obj == source_active:
+                    continue  
+                matrix_dist = source_matrix.inverted() @ obj.matrix_world
+                clipboard.relative = matrix_dist
+                clipboard.relative_items[obj.name] = matrix_dist
+    
+        return {'FINISHED'}
+
+def paste_keyframes_get_inbetweens(scene, target, inbetweens, frame, frame_range, fcu_inbetweens, locked_fcus, bones_prevrot):
+
+    #Make sure the rotation is compatible with the previous rotation
+    compatible_rotation(target, bones_prevrot)
+
+    #if autokey is turned on then add a keyframe
+    if (scene.tool_settings.use_keyframe_insert_auto or scene.animtoolbox.range_type != 'CURRENT') and 'target' in locals():
+        if frame not in inbetweens:
+            add_keyframe(target, locked_fcus)
+        #store the inbetween values
+        if len(frame_range) > 1:
+            fcu_inbetweens = get_fcu_inbetweens(target, frame, fcu_inbetweens, inbetweens)
+
+def reverse_bone_constraints(context, bone, matrix_copied):
+
+    matrix_copied = reverse_constraint_offset(bone.matrix, matrix_copied)
+
+    matrix_copied = filter_matrix_properties(context, bone.matrix, matrix_copied)
+
+    matrix = bone.id_data.matrix_world.inverted() @ matrix_copied
+
+    return matrix
+
+def reverse_constraint_offset(item_matrix, matrix_copied):
+    '''adding the offset of all the bones 
+    that have constraints that are not child of'''
+    
+    con_offset = item_matrix.inverted() @ matrix_copied
+    matrix_copied = item_matrix @ con_offset @ con_offset
+
+    return matrix_copied
+
+def reverse_childof_constraint(source, matrix_source, constrained = None):
+    
+    if constrained is None:
+        constrained = set()
+    obj = source.id_data
+    if not len(source.constraints):
+        return matrix_source #@ obj.matrix_world.inverted()
+    
+    offsets = []
+    offsets_lerp = []
+    offset_inv = Matrix.Identity(4)
+    offset_inv_lerp = Matrix.Identity(4)
+
+    #If the source is a bone then get the Armature matrix to add to the calculation
+    if type(source) == bpy.types.PoseBone:
+        obj_offset = obj.matrix_world
+    else:
+        obj_offset = Matrix.Identity(4)
+    
+    #iterate and store all the inverted offsets of all the child constraints
+    for con in source.constraints:
+        if con.mute or not con.influence:
+            continue
+        if hasattr(con, 'target') and con.target is None:
+            continue
+        if con.type != 'CHILD_OF':
+            constrained.add(source)
+            continue
+        if con.subtarget == '':
+            parent_matrix = obj_offset.inverted() @ con.target.matrix_world
+            #remove obj.matrix_world when connected to an object
+            offset = parent_matrix @ con.inverse_matrix - Matrix.Identity(4)
+            #offset for the scale with influence already included
+            offset_lerp = Matrix.Identity(4).lerp(parent_matrix @ con.inverse_matrix, con.influence)
+        else:
+            
+            parent_matrix = con.target.pose.bones[con.subtarget].matrix
+
+            if con.target != obj:
+                parent_matrix = obj_offset.inverted() @ con.target.matrix_world @ parent_matrix
+
+            #Include armature object matrix
+            offset =  parent_matrix @ con.inverse_matrix - Matrix.Identity(4)
+            offset_lerp = Matrix.Identity(4).lerp(parent_matrix @ con.inverse_matrix, con.influence)
+
+        #Adding the influence to the offset
+        offset = Matrix.Identity(4) + con.influence * offset
+
+        offset_inv = offset_inv @ offset.inverted() 
+        offset_inv_lerp = offset_inv_lerp @ offset_lerp.inverted()
+
+        offsets.append(offset)
+    
+    if not offsets:
+        return  matrix_source
+    
+    #final Matrix values
+    matrix_basis =  offset_inv @ matrix_source
+    matrix_lerp = offset_inv_lerp @ matrix_source 
+    loc, rot, scale = matrix_basis.decompose()
+    loc_lerp, rot_lerp, scale_lerp = matrix_lerp.decompose()
+    
+    matrix_basis = Matrix.LocRotScale(loc, rot_lerp, scale_lerp)
+    
+    return matrix_basis
+
+def reorder_bones_matrices(bones_matrices, constrained):
+    #Reordering the bones, so that we apply first the matrix offset to the constrained bones
+    re_bones_matrices = {bone: matrix for bone, matrix in bones_matrices.items() if bone in constrained}
+    re_bones_matrices.update({bone: matrix for bone, matrix in bones_matrices.items() if bone not in constrained})
+
+    return re_bones_matrices
+
+def paste_bone_matrix(bone, matrix_copied, constrained, bones = (), x_filter = True):
+    #running again separatly in case the bones are in a hierarchy and influencing each other
+    # for bone, matrix_copied in bones_matrices.items():
+    # Determine whether to use bone.matrix or bone.matrix_world
+    if hasattr(bone, 'matrix'):  # Check if it's a bone
+        matrix_attr = 'matrix'
+    elif hasattr(bone, 'matrix_world'):  # Check if it's an object
+        matrix_attr = 'matrix_world'
+    else:
+        raise AttributeError("The provided 'bone' does not have a valid matrix attribute.")
+    
+    context = bpy.context
+    if x_filter : matrix_copied = filter_matrix_properties(context, getattr(bone, matrix_attr), matrix_copied)
+    # bone.matrix = bone.id_data.matrix_world.inverted() @ matrix_copied
+    setattr(bone, matrix_attr, matrix_copied) # bone.id_data.matrix_world.inverted() @ 
+    
+    children = set(bone.children_recursive).intersection(bones)
+    if children or bone in constrained:
+        # print(f'found children {[child.name for child in children]} in bone {bone.name}' )
+        context.view_layer.update()
+    #Check if the bone has constrainsts on it that need extra iteration
+    if bone not in constrained:
+        return
+    
+    matrix_copied = reverse_bone_constraints(context, bone, matrix_copied)
+    if x_filter : matrix_copied = filter_matrix_properties(context, bone.matrix, matrix_copied)
+    # bone.matrix = matrix_copied
+    setattr(bone, matrix_attr, matrix_copied)
+    #important to have the extra update
+    context.view_layer.update()
+
+def paste_bones_matrices(bones_matrices, constrained, x_filter = True):
+    #running again separatly in case the bones are in a hierarchy and influencing each other
+    pasted_bones = set()
+    for bone, matrix_copied in bones_matrices.items():
+        #Get the rest of the bones to check if they are children of the current bone
+        bones = set(bones_matrices.keys()).difference(pasted_bones)
+        paste_bone_matrix(bone, matrix_copied, constrained, bones, x_filter)
+        pasted_bones.add(bone)
+
+class PasteRelativeMatrix(bpy.types.Operator):
+    """paste the relative matrix of the selection"""
+    bl_idname = "anim.paste_relative_matrix"
+    bl_label = "Paste_Relative"
+    bl_options = {'REGISTER', 'UNDO'}
+    
+    @classmethod
+    def poll(cls, context):
+        return context.object is not None
+    
+    def execute(self, context):
+        obj = context.object
+        scene = context.scene
+        frame_current = scene.frame_current
+        matrix_dist = clipboard.relative
+        if matrix_dist is None or clipboard.source_name is None:
+            self.report({'INFO'}, 'Copy a relative matrix first')
+            return {'CANCELLED'}
+        
+        source_rig = None
+        source_bone = None
+        source_obj = None
+        # Store previous rotations to be compared and avoid flips
+        bones_prevrot = dict()
+        constrained = set()
+        #get the source matrix
+        if clipboard.source_rig_name is not None:
+            source_rig = bpy.data.objects.get(clipboard.source_rig_name)
+            if source_rig is not None and source_rig.pose is not None:
+                source_bone = source_rig.pose.bones.get(clipboard.source_name)
+            if source_bone is None:
+                self.report({'INFO'}, 'The bone the matrix was copied from is gone')
+                return {'CANCELLED'}
+            source_obj = source_rig
+            #Get the current matrix of the source bone
+            matrix_source = source_bone.matrix
+        else:
+            source_obj = bpy.data.objects.get(clipboard.source_name)
+            if source_obj is None:
+                self.report({'INFO'}, 'The object the matrix was copied from is gone')
+                return {'CANCELLED'}
+            matrix_source = source_obj.matrix_world
+            
+        for obj in context.selected_objects:
+            #if the source object was in object mode during copy and now it's pose mode then quit
+            frame_range, inbetweens = get_frame_range(context, obj)
+            fcu_inbetweens = dict()
+            
+            # Checking for locked fcurves before iterating
+            locked_fcus = get_locked_fcus(obj)
+
+            for frame in sorted(frame_range+inbetweens):
+                scene.frame_set(int(frame))
+                if obj.mode == 'POSE':
+                    bones_matrices = dict()
+                    for bone in context.selected_pose_bones:
+                        if bone.id_data != obj:
+                            continue
+                        #check that the selected bone is not the source bone
+                        if bone == source_bone:
+                            continue
+                                                
+                        #get the matrix from the bone itself
+                        bone_matrix_dist = clipboard.find(clipboard.relative_items, obj.name, bone.name)
+                        if bone_matrix_dist is None:
+                            bone_matrix_dist = matrix_dist
+                        
+                        #Adding the offset from the armature transform both for the active and relative
+                        #If it's the same Armature it will cancel each other
+                        rig_offset = obj.matrix_world.inverted()
+                        if source_rig:
+                            rig_offset = rig_offset @ source_rig.matrix_world
+                        matrix_new = rig_offset @ matrix_source @ bone_matrix_dist 
+
+                        #Store the matrices for each bone that will use it
+                        matrix_new = reverse_childof_constraint(bone, matrix_new, constrained)
+
+                        bones_matrices.update({bone : matrix_new})
+     
+                    #Reordering the bones, so that we apply first the matrix offset to the constrained bones
+                    bones_matrices = reorder_bones_matrices(bones_matrices, constrained)
+
+                    paste_bones_matrices(bones_matrices, constrained)
+
+                    for bone in bones_matrices.keys():
+                        paste_keyframes_get_inbetweens(scene, bone, inbetweens, frame, frame_range, fcu_inbetweens, locked_fcus, bones_prevrot)
+                        
+                else:
+                    target = obj
+                    #check that the selected obj is not the source object
+                    if source_rig is None and target == source_obj:
+                        continue
+
+                    obj_matrix_dist = clipboard.find(clipboard.relative_items, obj.name)
+                    if obj_matrix_dist is None:
+                        obj_matrix_dist = matrix_dist
+                        
+                    matrix_new = matrix_source @ obj_matrix_dist
+                    matrix_new = reverse_childof_constraint(target, matrix_new, constrained)
+                    if target not in constrained:
+                        matrix_new = filter_matrix_properties(context, target.matrix_world, matrix_new)
+                    target.matrix_world = matrix_new
+
+                    if target in constrained:
+                        context.view_layer.update()
+                        matrix_new = reverse_constraint_offset(target.matrix_world, matrix_new)
+                        target.matrix_world = filter_matrix_properties(context, target.matrix_world, matrix_new)
+                        
+                    paste_keyframes_get_inbetweens(scene, target, inbetweens, frame, frame_range, fcu_inbetweens, locked_fcus, bones_prevrot)
+            
+            if len(frame_range) > 1:
+                if inbetweens:
+                    add_interpolations(fcu_inbetweens.keys(), fcu_inbetweens, frames  = frame_range[:-1])
+                else:
+                    set_auto_handles(fcu_inbetweens.keys(), frame_range)
+
+        #return to the original frame in case of using frame range
+        if context.scene.frame_current != frame_current:
+            scene.frame_current = frame_current
+        
+        #Turn off markers frame range if it' activated
+        if context.scene.animtoolbox.bake_frame_range:
+            context.scene.animtoolbox.bake_frame_range = False
+        return {'FINISHED'}
+
+def copy_paste_world_update(self, context):
+    if self.copy_paste_world:
+        self.copy_paste_relative = not self.copy_paste_world
+
+def copy_paste_relative_update(self, context):
+    if self.copy_paste_relative:
+        self.copy_paste_world = not self.copy_paste_relative
+
+def bake_range_type(self, context):
+    #start bake range with 10 frames range around the current frame
+    if self.range_type != "RANGE":
+        return
+    if self.bake_frame_end:
+        return
+    self.bake_frame_start = context.scene.frame_current - 5
+    self.bake_frame_end = context.scene.frame_current + 5
+
+def bake_frame_end_limit(self, context):
+    #property update - limit the frame start to be smaller then frame end
+    if self.bake_frame_start > self.bake_frame_end:
+        self.bake_frame_start = self.bake_frame_end
+
+def bake_frame_start_limit(self, context):
+    #property update - limit the frame start to be smaller then frame end
+    if self.bake_frame_start > self.bake_frame_end:
+        self.bake_frame_end = self.bake_frame_start
