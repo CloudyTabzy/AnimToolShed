@@ -93,6 +93,17 @@ class SetupOperator:
         if self.interactive or not self.properties.is_property_set(name, ghost = False):
             setattr(self, name, value)
 
+    def selected_bones(self, context):
+        '''The selected bones of the active armature. A setup and its bake back work on one rig: with bones of
+        other armatures selected as well, their curves were mixed up with those of the same names on this rig, and
+        the bake back left constraints on them. They are left out, and the operator says so'''
+        obj = context.object
+        bones = context.selected_pose_bones or []
+        others = sorted({bone.id_data.name for bone in bones if bone.id_data != obj})
+        if others:
+            self.report({'WARNING'}, 'Temp Ctrls work on one rig at a time, the bones of %s were left out' % ', '.join('"%s"' % name for name in others))
+        return [bone for bone in bones if bone.id_data == obj]
+
 def target_bone_position(self, context):
     '''get the bone position for track constraint depending on the Axis'''
     if not session.active:

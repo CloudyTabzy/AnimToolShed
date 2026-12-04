@@ -116,6 +116,10 @@ Version 0.2.0, December 2026:
     whose pose stays as it is no longer waits for a scene update.
   - Smart Bake fits the curve after a key that came from another layer or
     from the controller.
+  - With bones of two armatures selected in pose mode the setups work on the
+    active armature and say which rigs they left out. Before, a second rig
+    with the same bone names followed the wrong controls, could get wrong
+    keys from the bake back, and kept constraints after it.
   - Temp IK keeps the motion of a chain whose bones have an animated scale,
     or no keys of their own while their parent moves. With Smart Bake its
     controllers are fitted between the keys like the other setups, and follow

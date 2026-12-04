@@ -248,7 +248,7 @@ class BakeToEmpties(SetupOperator, bpy.types.Operator, WorldSpaceProperties):
         
         
         context.scene.btc.ctrl_type = 'EMPTY'
-        session.selected = context.selected_pose_bones if obj.mode == 'POSE' else context.selected_objects
+        session.selected = self.selected_bones(context) if obj.mode == 'POSE' else context.selected_objects
         session.child_ctrls = []
         
         bake_layers_default(obj, context.scene)

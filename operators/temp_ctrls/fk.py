@@ -86,7 +86,7 @@ class TempFK(SetupOperator, bpy.types.Operator):
         
         context.scene.btc.ctrl_type = 'BONE'
         
-        session.selected = context.selected_pose_bones if obj.mode == 'POSE' else []
+        session.selected = self.selected_bones(context) if obj.mode == 'POSE' else []
         if not session.selected:
             return {'CANCELLED'}
         
