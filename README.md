@@ -124,6 +124,16 @@ Version 0.2.0, December 2026:
     strip that is edited in tweak mode, also when the strip is moved, scaled
     or reversed, and on an action on top of strips in every blend mode.
   - "Paste to Selected Keyframes" holds the pose between the keys.
+  - Temp Ctrls bake every cycle of a strip that repeats its action, and
+    every frame where a strip fades in or out, also with Smart Bake. In tweak
+    mode on a repeating strip the bake back writes the one cycle that is
+    stored in the action; the others repeat it.
+  - A strip inside a meta strip is found by Temp Ctrls, the markers retimer
+    and the motion path.
+  - The markers retimer moves the keys that are played under a marker, also
+    in a strip that is moved, scaled or edited in tweak mode. It no longer
+    raises an error when it is stopped after being started outside the 3D
+    viewport.
 - Linked rigs
   - Every tool works on a library override like on a local rig.
   - A Temp Ctrls setup on a library override is kept when the file is saved

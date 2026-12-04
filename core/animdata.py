@@ -29,6 +29,8 @@ be searched and looped over like the real collection. Pass ``ensure=True`` when
 F-curves are about to be created.
 """
 
+import math
+
 from bpy_extras import anim_utils
 
 
@@ -70,10 +72,9 @@ def slot_of(owner, action):
     if anim_data is not None:
         if anim_data.action == action and anim_data.action_slot is not None:
             return anim_data.action_slot
-        for track in anim_data.nla_tracks:
-            for strip in track.strips:
-                if strip.action == action and strip.action_slot is not None:
-                    return strip.action_slot
+        for strip in nla_strips(owner):
+            if strip.action == action and strip.action_slot is not None:
+                return strip.action_slot
     for slot in action.slots:
         if owner in slot.users():
             return slot
@@ -139,13 +140,20 @@ class TimeMap:
 
     A key of an action that sits in an NLA strip is played on the scene frame
     ``start + rate * key time``: the strip can be moved, scaled and reversed.
-    For an action that is played as it is, both times are the same."""
+    For an action that is played as it is, both times are the same.
 
-    __slots__ = ("start", "rate")
+    A strip that repeats its action plays each key once in every cycle.
+    ``to_scene`` and ``to_keys`` give the one cycle that Blender maps to the
+    action (the first, or the last of a reversed strip), as Blender's own
+    keying does; ``all_to_scene`` gives every cycle."""
 
-    def __init__(self, start=0.0, rate=1.0):
+    __slots__ = ("start", "rate", "repeats")
+
+    def __init__(self, start=0.0, rate=1.0, repeats=None):
         self.start = start
         self.rate = rate
+        #for a strip that repeats its action: (frame start, frame end, action start, action end, scale, reversed)
+        self.repeats = repeats
 
     @property
     def same(self):
@@ -159,14 +167,94 @@ class TimeMap:
         """Where in the action the scene frame ``scene_time`` is stored."""
         return scene_time if self.same else (scene_time - self.start) / self.rate
 
+    def all_to_scene(self, key_time):
+        """Every scene frame on which the key at ``key_time`` is played, one for each cycle of a strip that
+        repeats its action. A frame where one cycle ends belongs to the next one; only the strip's last frame
+        plays the end of the action."""
+        if self.repeats is None:
+            return [self.to_scene(key_time)]
+        start, end, action_start, action_end, scale, reverse = self.repeats
+        cycle = (action_end - action_start) * scale
+        if cycle <= 1e-6 or not action_start - 1e-4 <= key_time <= action_end + 1e-4:
+            return [self.to_scene(key_time)]
+        offset = ((action_end - key_time) if reverse else (key_time - action_start)) * scale
+        frames = []
+        for index in range(int(math.ceil((end - start) / cycle - 1e-6))):
+            frame = start + index * cycle + offset
+            if frame > end + 1e-4:
+                break
+            if frame < start + (index + 1) * cycle - 1e-4 or abs(frame - end) <= 1e-4:
+                frames.append(frame)
+        return frames
+
+    def cycle_starts(self):
+        """The scene frames on which a strip that repeats its action starts it again. The motion jumps there
+        unless the action ends as it begins."""
+        if self.repeats is None:
+            return []
+        start, end, action_start, action_end, scale, _ = self.repeats
+        cycle = (action_end - action_start) * scale
+        if cycle <= 1e-6:
+            return []
+        return [start + index * cycle for index in range(1, int(math.ceil((end - start) / cycle - 1e-6)))]
+
+    def plays_key_on(self, scene_time):
+        """True when the key that ``to_keys`` stores the scene frame at is played on that frame. Always for an
+        action that is played once; for a strip that repeats it only in the cycle that maps to the action,
+        the others repeat that one."""
+        if self.repeats is None:
+            return True
+        key_time = self.to_keys(scene_time)
+        return any(abs(frame - scene_time) <= 1e-3 for frame in self.all_to_scene(key_time)) \
+            and self.repeats[2] - 1e-4 <= key_time <= self.repeats[3] + 1e-4
+
 
 SAME_TIME = TimeMap()
 
 
-def _time_map(start, rate):
-    if abs(rate) < 1e-6 or (abs(start) < 1e-6 and abs(rate - 1.0) < 1e-6):
+def _time_map(start, rate, strip=None):
+    repeats = None
+    if strip is not None and abs(strip.repeat - 1.0) > 1e-6:
+        repeats = (strip.frame_start, strip.frame_end, strip.action_frame_start, strip.action_frame_end,
+                   abs(strip.scale), strip.use_reverse)
+    if repeats is None and (abs(rate) < 1e-6 or (abs(start) < 1e-6 and abs(rate - 1.0) < 1e-6)):
         return SAME_TIME
-    return TimeMap(start, rate)
+    return TimeMap(start, rate, repeats)
+
+
+def nla_strips(owner, playing=False):
+    """The NLA strips of ``owner``, also the strips inside meta strips. With
+    ``playing`` only those that are played: not on a muted track, not muted
+    themselves and not inside a muted meta strip."""
+    anim_data = getattr(owner, "animation_data", None)
+    if anim_data is None:
+        return
+
+    def inner(strips):
+        for strip in strips:
+            if playing and strip.mute:
+                continue
+            yield strip
+            if strip.type == 'META':
+                yield from inner(strip.strips)
+
+    for track in anim_data.nla_tracks:
+        if playing and track.mute:
+            continue
+        yield from inner(track.strips)
+
+
+def _tweak_strip(owner, start, rate):
+    """The strip that is edited in tweak mode: a strip of the assigned action that Blender maps the same way."""
+    anim_data = owner.animation_data
+    for strip in nla_strips(owner):
+        if strip.action != anim_data.action:
+            continue
+        strip_rate = -strip.scale if strip.use_reverse else strip.scale
+        edge = strip.frame_end if strip.use_reverse else strip.frame_start
+        if abs(strip_rate - rate) < 1e-5 and abs(edge - strip_rate * strip.action_frame_start - start) < 1e-4:
+            return strip
+    return None
 
 
 def time_map(owner, action):
@@ -182,14 +270,30 @@ def time_map(owner, action):
         if not anim_data.use_tweak_mode:
             return SAME_TIME
         start = anim_data.nla_tweak_strip_time_to_scene(0.0)
-        return _time_map(start, anim_data.nla_tweak_strip_time_to_scene(1.0) - start)
-    for track in anim_data.nla_tracks:
-        for strip in track.strips:
-            if strip.action == action:
-                rate = -strip.scale if strip.use_reverse else strip.scale
-                edge = strip.frame_end if strip.use_reverse else strip.frame_start
-                return _time_map(edge - rate * strip.action_frame_start, rate)
+        rate = anim_data.nla_tweak_strip_time_to_scene(1.0) - start
+        return _time_map(start, rate, _tweak_strip(owner, start, rate))
+    for strip in nla_strips(owner):
+        if strip.action == action:
+            rate = -strip.scale if strip.use_reverse else strip.scale
+            edge = strip.frame_end if strip.use_reverse else strip.frame_start
+            return _time_map(edge - rate * strip.action_frame_start, rate, strip)
     return SAME_TIME
+
+
+def fading_frames(owner):
+    """The whole scene frames on which an NLA strip of ``owner`` fades in or out, or has an animated
+    influence. What is played there changes between the keys, so a bake that samples the keys misses it."""
+    frames = set()
+    for strip in nla_strips(owner, playing=True):
+        first, last = int(math.floor(strip.frame_start)), int(math.ceil(strip.frame_end))
+        if strip.use_animated_influence:
+            frames.update(range(first, last + 1))
+            continue
+        if strip.blend_in > 0.0:
+            frames.update(range(first, int(math.ceil(strip.frame_start + strip.blend_in)) + 1))
+        if strip.blend_out > 0.0:
+            frames.update(range(int(math.floor(strip.frame_end - strip.blend_out)), last + 1))
+    return frames
 
 
 def keys_are_blended(owner):

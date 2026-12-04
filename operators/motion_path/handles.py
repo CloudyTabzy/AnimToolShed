@@ -414,12 +414,9 @@ def add_layer_to_handles(obj, path, frame, handle_right_values, handle_left_valu
     handle_right_diff = Vector((0, 0, 0))
     handle_left_diff = Vector((0, 0, 0))
     
-    for track in obj.animation_data.nla_tracks:
-        if track.mute:
-            continue
-        for strip in track.strips:
-            if strip.mute:
-                continue
+    #the strips inside meta strips too; a meta strip has no action of its own
+    for strip in animdata.nla_strips(obj, playing=True):
+        if strip.action is not None:
             fcurves = animdata.fcurves_of(obj, strip.action)
             for i in range(3):
                 fcu = fcurves.find(data_path = path, index = i)

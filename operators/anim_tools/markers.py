@@ -23,8 +23,44 @@ import bpy
 import numpy as np
 import traceback
 from ...core import animdata
+from ...core import library
 from .common import draw_text_callback_px, redraw_areas
 from .filters import filter_properties
+
+def marker_retime(old_frames, new_frames):
+    '''How moved markers move keys, as a function of an array of scene frames. Between two markers time is
+    stretched or squeezed, so a key on a marker moves with it; before the first and after the last marker a key
+    moves as far as that marker. old_frames, new_frames: the frames of the same markers before and after.'''
+    pairs = sorted(zip(old_frames, new_frames))
+    old = np.array([pair[0] for pair in pairs], dtype=float)
+    new = np.array([pair[1] for pair in pairs], dtype=float)
+    #of markers on the same frame the first one counts
+    keep = np.concatenate(([True], np.diff(old) > 0))
+    old, new = old[keep], new[keep]
+
+    def retime(times):
+        result = np.interp(times, old, new)
+        result = np.where(times < old[0], times + (new[0] - old[0]), result)
+        return np.where(times > old[-1], times + (new[-1] - old[-1]), result)
+    return retime
+
+def retimed_curves(objects):
+    '''The F-curves the retimer moves, with how their keys are played in time: of each object the assigned
+    action and the actions of its strips on tracks that are not muted, each channelbag once'''
+    found = set()
+    for obj in objects:
+        anim_data = obj.animation_data
+        if anim_data is None:
+            continue
+        actions = [anim_data.action]
+        if anim_data.use_nla:
+            actions += [strip.action for strip in animdata.nla_strips(obj, playing=True)]
+        for action in actions:
+            channelbag = animdata.channelbag_of(obj, action)
+            if channelbag is None or channelbag.as_pointer() in found:
+                continue
+            found.add(channelbag.as_pointer())
+            yield channelbag.fcurves, animdata.time_map(obj, action)
 
 class Markers_Retimer(bpy.types.Operator):
     """Use Markers to retime your keyframes"""
@@ -37,11 +73,9 @@ class Markers_Retimer(bpy.types.Operator):
         return len(context.scene.timeline_markers) > 1
     
     def store_markers(self, scene):
-        self.marker_frames = {}
-        for marker in scene.timeline_markers:
-            self.marker_frames.update({marker : marker.frame})
-        #create a list of the frames sorted
-        self.sorted_frames = sorted(self.marker_frames.values())
+        #the frame of every marker, in the order of the scene's markers. Only frames are kept: a marker held from
+        #one event to the next can be freed meanwhile, by an undo for one
+        self.marker_frames = [marker.frame for marker in scene.timeline_markers]
 
     def invoke(self, context, event):
         #If the modal is already running, then don't run it the second time
@@ -82,15 +116,11 @@ class Markers_Retimer(bpy.types.Operator):
                 ui.markers_retimer = False
 
             if not ui.markers_retimer:
-                bpy.types.SpaceView3D.draw_handler_remove(self.draw_handle, 'WINDOW')
-                if 'markers_retimer_dh' in bpy.app.driver_namespace:
-                    bpy.app.driver_namespace.pop('markers_retimer_dh')
-                redraw_areas(['VIEW_3D'])
+                self.quit(context)
                 self.report({'INFO'},'Quitting RetimerMarkers')
-                context.window_manager.event_timer_remove(self.timer)
                 return {'FINISHED'}
-            
-            if event.type == 'TIMER':
+
+            if event.type == 'TIMER' and getattr(self, 'timer', None) is not None:
                 #check if the fade in finished and remove the timer
                 if self.timer.time_duration >= self.fade_duration and not self.no_timer:
                     self.no_timer = True
@@ -98,192 +128,76 @@ class Markers_Retimer(bpy.types.Operator):
                     redraw_areas(['VIEW_3D'])
             
             #continue if nothing changed
-            marker_frames = np.array(list(self.marker_frames.values()))
-            markers_array = np.zeros(len(scene.timeline_markers))
-            scene.timeline_markers.foreach_get('frame', markers_array)
-            if np.array_equal(marker_frames, markers_array):
+            frames = [marker.frame for marker in scene.timeline_markers]
+            if frames == self.marker_frames:
                 return{'PASS_THROUGH'}
-            
-            
-            #if markers were added or removed then restore them
-            if len(scene.timeline_markers) != len(self.marker_frames):
+
+            #if markers were added or removed then start again from them
+            if len(frames) != len(self.marker_frames):
                 self.store_markers(scene)
                 return{'PASS_THROUGH'}
-            
-            #If markers are the same then skip
-            marker_frames = np.array(list(self.marker_frames.values()))
-            markers_array = np.zeros(len(scene.timeline_markers))
-            scene.timeline_markers.foreach_get('frame', markers_array)
-            if np.array_equal(marker_frames, markers_array):
-                return{'PASS_THROUGH'}
-            
-            all_fcurves = set()
-            #get all the actions that are going to be influenced from all objects and layers
-            for obj in context.selected_objects:
-                if obj.animation_data is None:
-                    continue
-                if obj.animation_data.use_nla:
-                    for track in obj.animation_data.nla_tracks:
-                        if track.mute:
-                            continue
-                        for strip in track.strips:
-                            if strip.mute:
-                                continue
-                            all_fcurves.add(animdata.fcurves_of(obj, strip.action))
-                fcurves = animdata.assigned_fcurves(obj)
-                if fcurves not in all_fcurves:
-                    all_fcurves.add(fcurves)
 
-            prev_frames = {}
-            next_frames = {}
-            changed_markers = {}
-            prev_dist_dict = {}
-            next_dist_dict = {}
-            
-            #check which marker was changed
-            for marker in scene.timeline_markers:
-                #If markers are not stored anymore in case of undo, store them again and start again
-                if marker not in self.marker_frames:
-                    self.store_markers(scene)
-                    return {'PASS_THROUGH'}
-                
-                #check if the marker frame was changed and if yes then calculate the percentage of the scale
-                if marker.frame != self.marker_frames[marker]:
-                    
-                    old_frame = self.marker_frames[marker]
-                    frame_index = self.sorted_frames.index(self.marker_frames[marker])
-                    #get the previous frame if it's not the first marker frame
-                    if frame_index:
-                        previous_frame = self.sorted_frames[frame_index-1]
-                        old_prev_dist = old_frame - previous_frame
-                        new_prev_dist = marker.frame - previous_frame
-                        prev_dist_perc = (new_prev_dist - old_prev_dist) / old_prev_dist
-                        
-                        prev_frames.update({old_frame : previous_frame})
-                        prev_dist_dict.update({old_frame : prev_dist_perc})
-                    
-                    #get the next frame if it's not the last marker frame
-                    if max(self.sorted_frames) != old_frame:
-                        next_frame = self.sorted_frames[frame_index+1]
-                        old_next_dist = next_frame - old_frame
-                        new_next_dist = next_frame - marker.frame
-                        next_dist_perc = (new_next_dist - old_next_dist) / old_next_dist
-                        
-                        next_frames.update({old_frame : next_frame})
-                        next_dist_dict.update({old_frame : next_dist_perc})
-
-                    changed_markers.update({old_frame : marker})
-                    
-            #adding the distance calculation to the keyframes
-            for fcurves in all_fcurves:
+            retime = marker_retime(self.marker_frames, frames)
+            only_selected = context.scene.animtoolbox.filter_keyframes
+            #the action on top and the actions of the strips below, each once. Markers are scene frames, and
+            #the keys of a strip that is moved, scaled or reversed are played on other frames than they are stored at
+            for fcurves, time in retimed_curves(library.changeable(context.selected_objects)):
                 for fcu in fcurves:
                     if filter_properties(context.scene.animtoolbox, fcu):
                         continue
-                    keyframes = np.zeros([len(fcu.keyframe_points)*2])
-                    updated_left_handle = np.zeros([len(fcu.keyframe_points)*2])
-                    updated_right_handle = np.zeros([len(fcu.keyframe_points)*2])
-                    fcu.keyframe_points.foreach_get('co', keyframes)    
-                    fcu.keyframe_points.foreach_get('handle_left', updated_left_handle) 
-                    fcu.keyframe_points.foreach_get('handle_right', updated_right_handle)
-                    #initializing a new array to add
-                    added_frames = np.zeros([len(fcu.keyframe_points)*2])
-                    
-                    if bpy.context.scene.animtoolbox.filter_keyframes:
-                        select_control_points = np.zeros([len(fcu.keyframe_points)])
-                        fcu.keyframe_points.foreach_get('select_control_point', select_control_points)
-                    else:
-                        select_control_points = 1
-                    
-                    #find the begining of the array to start iterating
-                    start_index = 0
-                    end_index = len(keyframes)
-                    
-                    #get the start frame, the one before the first changed marker
-                    if prev_frames and len(prev_frames) == len(changed_markers):
-                        previous_frame = prev_frames[min(changed_markers.keys())]
-                        indices = np.where(keyframes[::2] > previous_frame)[0] * 2
-                        if len(indices):
-                            start_index = indices[0]
-                    
-                    #get the last frame, the one before the first changed marker
-                    if next_frames and len(next_frames) == len(changed_markers):
-                        next_frame = next_frames[max(changed_markers.keys())]
-                        indices = np.where(keyframes[::2] > next_frame)[0] * 2
-                        if len(indices):
-                            end_index = indices[0]
-                        
-                    for i in range(start_index, end_index, 2):
-                        #get the keyframe position along all the markers
-                        key_in_markers = list(marker_frames)
-                        if keyframes[i] not in changed_markers:
-                            key_in_markers.append(keyframes[i])
-                            key_in_markers.sort()
-                        else:
-                            #in case the keyframe is exactly on the frame
-                            old_frame = keyframes[i]
-                            marker = changed_markers[keyframes[i]]
-                            added_frames[i]= marker.frame - old_frame
-                            continue
-                        
-                        marker_i = key_in_markers.index(keyframes[i])
-                        prev_marker = None if marker_i - 1 < 0  else key_in_markers[marker_i - 1]
-                        next_marker = None if marker_i + 1 > len(key_in_markers)-1 else key_in_markers[marker_i + 1]
-                        
-                        #markers don't affect this frame
-                        if prev_marker not in changed_markers and next_marker not in changed_markers:
-                            continue
-                        
-                        #add from both directions
-                        if (next_marker in changed_markers and prev_marker in changed_markers) or (next_marker in changed_markers and prev_marker is None):
-                            # if both are selected or it the next is the first marker
-                            old_frame = next_marker
-                            marker = changed_markers[old_frame]
-                            added_frames[i]= marker.frame - old_frame
-                            continue
-                        
-                        if prev_marker in changed_markers:
-                            if  next_marker is None:
-                                old_frame = prev_marker
-                                marker = changed_markers[old_frame]
-                                added_frames[i]= marker.frame - old_frame 
-                            else:
-                                frame_dist = keyframes[i] - next_marker
-                                next_dist_perc = next_dist_dict[prev_marker]
-                                added_frames[i]= (frame_dist * next_dist_perc)
-                        
-                        elif next_marker  in changed_markers:
-                            #I needed to flip here next marker with prev distance
-                            frame_dist = keyframes[i] - prev_marker
-                            prev_dist_perc = prev_dist_dict[next_marker]
-                            added_frames[i]= (frame_dist * prev_dist_perc)
+                    count = len(fcu.keyframe_points)
+                    keyframes = np.zeros(count * 2)
+                    left_handles = np.zeros(count * 2)
+                    right_handles = np.zeros(count * 2)
+                    fcu.keyframe_points.foreach_get('co', keyframes)
+                    fcu.keyframe_points.foreach_get('handle_left', left_handles)
+                    fcu.keyframe_points.foreach_get('handle_right', right_handles)
 
-                    #add only to selected keyframes
-                    added_frames[::2] *= select_control_points
-                    #add the whole array to the keyframes
-                    keyframes += added_frames
-                    updated_left_handle += added_frames
-                    updated_right_handle += added_frames
-                    
+                    key_times = keyframes[::2]
+                    scene_times = key_times if time.same else time.start + time.rate * key_times
+                    new_key_times = retime(scene_times)
+                    if not time.same:
+                        new_key_times = (new_key_times - time.start) / time.rate
+                    moved = new_key_times - key_times
+                    if only_selected:
+                        selected = np.zeros(count)
+                        fcu.keyframe_points.foreach_get('select_control_point', selected)
+                        moved *= selected
+                    if not moved.any():
+                        continue
+                    #the handles move with their key
+                    keyframes[::2] += moved
+                    left_handles[::2] += moved
+                    right_handles[::2] += moved
                     fcu.keyframe_points.foreach_set('co', keyframes)
-                    fcu.keyframe_points.foreach_set('handle_left', updated_left_handle)     
-                    fcu.keyframe_points.foreach_set('handle_right', updated_right_handle)
+                    fcu.keyframe_points.foreach_set('handle_left', left_handles)
+                    fcu.keyframe_points.foreach_set('handle_right', right_handles)
                     fcu.update()
-                    
+
             redraw_areas(['DOPESHEET_EDITOR', 'GRAPH_EDITOR'])
             self.store_markers(scene)
             return {'PASS_THROUGH'}
         
         except Exception as e:
                 # Log the error
-                bpy.types.SpaceView3D.draw_handler_remove(self.draw_handle, 'WINDOW')
-                if 'markers_retimer_dh' in bpy.app.driver_namespace:
-                    bpy.app.driver_namespace.pop('markers_retimer_dh')
-                redraw_areas(['VIEW_3D'])
-                context.window_manager.event_timer_remove(self.timer)
-
+                context.window_manager.atb_ui.markers_retimer = False
+                self.quit(context)
                 traceback.print_exc()
                 self.report({'ERROR'}, str(e) + '. Quitting RetimerMarkers')
                 return {'CANCELLED'}
+
+    def quit(self, context):
+        '''Remove what invoke() added. Started outside the 3D viewport it added no text and no timer'''
+        draw_handle = getattr(self, 'draw_handle', None)
+        if draw_handle is not None:
+            bpy.types.SpaceView3D.draw_handler_remove(draw_handle, 'WINDOW')
+            self.draw_handle = None
+        bpy.app.driver_namespace.pop('markers_retimer_dh', None)
+        timer = getattr(self, 'timer', None)
+        if timer is not None:
+            context.window_manager.event_timer_remove(timer)
+            self.timer = None
+        redraw_areas(['VIEW_3D'])
 
 class MarkerRange:
     '''The two markers of an interactive frame range.

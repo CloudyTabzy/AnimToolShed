@@ -58,9 +58,10 @@ def update_bake_range(self, context):
 
 def key_frames(fcu, owner):
     '''The scene frames on which the owner plays the keys of the F-curve, rounded as the bake uses them.
-    They differ from the frames the keys are stored at when the action is in a moved or scaled strip'''
+    They differ from the frames the keys are stored at when the action is in a moved or scaled strip,
+    and a strip that repeats its action plays every key once in each cycle'''
     time = animdata.time_map(owner, fcu.id_data)
-    return [round(time.to_scene(keyframe.co[0]), 2) for keyframe in fcu.keyframe_points]
+    return [round(frame, 2) for keyframe in fcu.keyframe_points for frame in time.all_to_scene(keyframe.co[0])]
 
 def scene_frames(fcu, time):
     '''The scene frame of every key of the F-curve, in the order of the keys and rounded as the bake uses
@@ -68,6 +69,14 @@ def scene_frames(fcu, time):
     co = [0.0] * (2 * len(fcu.keyframe_points))
     fcu.keyframe_points.foreach_get('co', co)
     return [round(time.to_scene(key_time), 2) for key_time in co[0::2]]
+
+def played_range(time, key_range):
+    '''The first and the last scene frame on which keys in key_range (first and last key time) are played.
+    A strip that repeats its action plays them in every cycle, until the strip ends'''
+    frames = [frame for key_time in key_range for frame in time.all_to_scene(key_time)]
+    if time.repeats is not None:
+        frames.append(time.repeats[1])
+    return min(frames), max(frames)
 
 def get_framerange(fcu = None, owner = None):
     #get the start and end frames, in the time of the scene
@@ -81,7 +90,7 @@ def get_framerange(fcu = None, owner = None):
         time = animdata.time_map(owner, fcu.id_data)
         if len(fcu.keyframe_points) < 2:
             action = fcu.id_data
-            action_start, action_end = sorted(time.to_scene(frame) for frame in action.frame_range)
+            action_start, action_end = played_range(time, action.frame_range)
             if action_end - action_start > 5:
                 frame_start = round(action_start)
                 frame_end = round(action_end+1)
@@ -91,7 +100,7 @@ def get_framerange(fcu = None, owner = None):
                 frame_end = scene.frame_end+1
         else:
             #if it is not smartbake or if it's only 2 frames
-            fcu_start, fcu_end = sorted(time.to_scene(frame) for frame in fcu.range())
+            fcu_start, fcu_end = played_range(time, fcu.range())
             frame_start = round(fcu_start)
             frame_end = round(fcu_end+1)
 
@@ -160,6 +169,12 @@ class smartfcu:
         #Get all the frames either smartbake or not
         if sb and self.bake_range_type == 'KEYFRAMES' and fcu: #and (len(fcu.keyframe_points) > 2 or len(self.frames) > 2)
             self.frames += key_frames(fcu, owner)
+            #where a strip fades in or out, what is played changes between the keys: every frame there is baked
+            self.frames += [frame for frame in animdata.fading_frames(owner) if self.frame_start <= frame <= self.frame_end]
+            #a strip that repeats its action jumps from the end of the action back to its start: the frame before
+            #each new cycle holds the end, the cycle's first frame is a key already
+            time = animdata.time_map(owner, fcu.id_data)
+            self.frames += [round(start - 1, 2) for start in time.cycle_starts() if self.frame_start <= start - 1]
 
             #Filter out the frames that are out of range
             self.frames += list(filter(lambda frame:  self.frame_start <= frame <= self.frame_end, self.frames))
@@ -373,16 +388,12 @@ def get_bone_layers_actions(bone, actions):
         return actions
     if not obj.animation_data.use_nla:
         return actions
-    for track in obj.animation_data.nla_tracks:
-        if track.mute:
+    #the strips inside meta strips too; a meta strip has no action of its own
+    for strip in animdata.nla_strips(obj, playing=True):
+        if strip.action is None or strip.action in actions:
             continue
-        for strip in track.strips:
-            if strip.mute:
-                continue
-            if strip.action in actions:
-                continue
-            actions.add(strip.action)
-            
+        actions.add(strip.action)
+
     return actions
 
 def deselect_all_fcurves(fcurves):
@@ -518,12 +529,22 @@ def get_smartframes(scene, smartfcus):
     smartbake = scene.btc.smartbake
     smartframes = set()
 
+    def stored_cycle(smartfcurve):
+        '''In tweak mode on a strip that repeats its action, the cycles share their keys. Only the frames of the
+        cycle that is stored in the action are written, the other cycles repeat it'''
+        if smartfcurve.fcu is None:
+            return
+        time = animdata.time_map(smartfcurve.posebone.id_data, smartfcurve.fcu.id_data)
+        if time.repeats is not None:
+            smartfcurve.frames = [frame for frame in smartfcurve.frames if time.plays_key_on(frame)]
+
     def get_frames(smartfcurve):
         if scene.btc.bake_range_type == 'KEYFRAMES':
-            
+
             #if there are still no frames applied then take it from another related smartfcurve
             if not smartfcurve.frames:
                 find_smartfcus_to_copy(smartfcurve, smartfcus)
+            stored_cycle(smartfcurve)
 
             #check after merging all the layers if thereäs still more then two keyframes
             if len(smartfcurve.frames) > 2 and smartbake:
@@ -532,8 +553,9 @@ def get_smartframes(scene, smartfcus):
                 return smartfcurve
             else:
                 #if there is still not enough keyframes then just use the whole frame range
-                smartfcurve.frames = [frame for frame in range(smartfcurve.frame_start, smartfcurve.frame_end)]        
+                smartfcurve.frames = [frame for frame in range(smartfcurve.frame_start, smartfcurve.frame_end)]
 
+        stored_cycle(smartfcurve)
         smartfcurve.add_no_inbetweens()
 
         return smartfcurve
@@ -572,12 +594,7 @@ def check_for_actions(obj):
     #if there is no action assigned and no use of nla then quit
     if not obj.animation_data.use_nla:
         return False
-    for track in obj.animation_data.nla_tracks:
-        for strip in track.strips:
-            if strip.action:
-                return True
-
-    return False
+    return any(strip.action for strip in animdata.nla_strips(obj))
 
 def bake_layers_default(obj, scene):
     #Turn bake layers automatically if there is no active action but the layers are turned on
