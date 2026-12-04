@@ -26,9 +26,39 @@ from mathutils import Vector
 from mathutils import Matrix
 import numpy as np
 
+class HoverRanges:
+    '''The parts of the screen where the mouse counts as hovering over a key or a handle:
+    a square around each of them, `distance` pixels to every side.
+
+    Only the centers are stored. A list of every pixel of every square takes about a thousand
+    entries for each key at the default distance, and has to be searched on every mouse move.'''
+
+    def __init__(self, distance = 0):
+        self.distance = distance
+        self.xs = []
+        self.ys = []
+        self.centers = None
+
+    def add(self, x, y):
+        self.xs.append(x)
+        self.ys.append(y)
+        self.centers = None
+
+    def __bool__(self):
+        return bool(self.xs)
+
+    def __contains__(self, pixel):
+        if not self.xs:
+            return False
+        if self.centers is None:
+            self.centers = np.array((self.xs, self.ys), dtype = np.int64)
+        x, y = pixel
+        near = (np.abs(self.centers[0] - x) <= self.distance) & (np.abs(self.centers[1] - y) <= self.distance)
+        return bool(near.any())
+
 def coords_2d_update(self, context):
     '''update the 2d coordinates from the 3d coordinates, when the screen moves'''
-    self.coords2d_ranges = []
+    self.coords2d_ranges = HoverRanges(self.range_value)
     self.coords2d_bones_frames = dict()
     self.coords2d_handles_r = dict()
     self.coords2d_handles_l = dict()
@@ -46,7 +76,6 @@ def coords_2d_update(self, context):
 
 def coords_2d_add(self, context, bones_frames_coords):
     '''Get all the coordinates withing the range value from keys or handles'''
-    range_value = self.range_value
     coords2d_bones_frames = dict()
     for obj_bonename, keyframes_coords in bones_frames_coords.items():
         for frame, coord_3d in keyframes_coords.items():
@@ -59,9 +88,8 @@ def coords_2d_add(self, context, bones_frames_coords):
             #continue if the coordinates are out of the screen
             if coord_x < 0 or coord_y < 0:
                 continue
-            # adding all the range values from each point based on the range values
-            self.coords2d_ranges += [(x, y) for x in range(coord_x - range_value, coord_x + range_value + 1) 
-                                    for y in range(coord_y - range_value, coord_y + range_value + 1)]
+            # the mouse hovers over this point when it is inside the range value around it
+            self.coords2d_ranges.add(coord_x, coord_y)
             if coord_2d in coords2d_bones_frames:
                 bone_frame = coords2d_bones_frames[coord_2d]
                 bone_frame.update({obj_bonename : frame})

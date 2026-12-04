@@ -77,8 +77,13 @@ def keyframes_offset_slider(self, context):
             continue
         if obj.animation_data.action is None:
             continue
+        #Sort the F-curves by bone once, instead of searching all of them again for every bone
+        bones_fcurves = dict()
+        for fcu in animdata.assigned_fcurves(obj):
+            bones_fcurves.setdefault(bone_path_of(fcu.data_path), []).append(fcu)
+
         # if obj.mode =='OBJECT':
-        add_offset(obj, frame_offset, obj.animtoolbox.keyframes_offset)
+        add_offset(obj, frame_offset, obj.animtoolbox.keyframes_offset, fcurves = bones_fcurves.get(None, ()))
         obj.animtoolbox.keyframes_offset = frame_offset
         frame_offset += init_frame_offset
         
@@ -93,7 +98,7 @@ def keyframes_offset_slider(self, context):
             if 'keyframes_offset' not in bone:
                 bone['keyframes_offset'] = 0.0
             bone_id = bone.path_from_id()
-            add_offset(obj, frame_offset_bone, bone['keyframes_offset'], bone_id)
+            add_offset(obj, frame_offset_bone, bone['keyframes_offset'], bone_id, fcurves = bones_fcurves.get(bone_id, ()))
             bone['keyframes_offset'] = frame_offset_bone
             
             frame_offset_bone += init_frame_offset
@@ -111,9 +116,22 @@ def remove_offset_property(context):
                     del bone['keyframes_offset']
         obj.animtoolbox.keyframes_offset = 0
 
-def add_offset(obj, offset, prev_offset, bone_id = None):
+def bone_path_of(data_path):
+    '''The pose.bones["name"] part of the data path of a bone channel, None for other channels'''
+    if not data_path.startswith('pose.bones["'):
+        return None
+    index = 12
+    while index < len(data_path) and data_path[index] != '"':
+        #a quote inside the name is written with a backslash before it
+        index += 2 if data_path[index] == '\\' else 1
+    return data_path[:index + 2] if data_path[index:index + 2] == '"]' else None
 
-    fcurves = animdata.assigned_fcurves(obj)
+def add_offset(obj, offset, prev_offset, bone_id = None, fcurves = None):
+    '''Move the keys of the object, or of one of its bones, in time.
+    fcurves: the F-curves to look at, when the caller has sorted them already'''
+
+    if fcurves is None:
+        fcurves = animdata.assigned_fcurves(obj)
 
     for fcu in fcurves:
         if bone_id is not None:

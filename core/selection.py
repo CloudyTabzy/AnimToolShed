@@ -28,10 +28,31 @@ Blender reallocates them (undo, mode switches, file load), and reading such a
 reference can crash Blender, so items are looked up again on every request.
 """
 
+import contextlib
+
 import bpy
 
 _bone_keys = []    # [((object name, library path), bone name)]
 _object_keys = []  # [(object name, library path)]
+_paused = 0        # how many paused() blocks are open
+
+
+@contextlib.contextmanager
+def paused():
+    """Skip the bookkeeping after dependency graph updates inside this block.
+
+    For long operations that do not change the selection but evaluate the
+    scene thousands of times, like a bake."""
+    global _paused
+    _paused += 1
+    try:
+        yield
+    finally:
+        _paused -= 1
+
+
+def is_paused():
+    return _paused > 0
 
 
 def _object_key(obj):

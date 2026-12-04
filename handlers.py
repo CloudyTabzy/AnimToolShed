@@ -28,7 +28,8 @@ from .operators import motion_path
 
 @persistent
 def record_selection(scene, depsgraph):
-    selection.record(bpy.context)
+    if not selection.is_paused():
+        selection.record(bpy.context)
 
 @persistent
 def loadanimtoolbox_pre(self, context):

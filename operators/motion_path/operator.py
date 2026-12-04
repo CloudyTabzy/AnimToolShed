@@ -28,7 +28,7 @@ from .channels import (
     get_current_bones_keys, get_frame_range, get_layer_properties, get_mp_items, turn_nfr_on,
     update_avz_frame_start,
 )
-from .coords import coords_2d_update, update_keyframe_coords
+from .coords import HoverRanges, coords_2d_update, update_keyframe_coords
 from .velocity import calculate_velocities
 from .notifications import remove_notification
 from .handles import get_handles, mp_handles_on_off
@@ -250,7 +250,7 @@ class MotionPathOperator(bpy.types.Operator):
         self.coords2d_handles_r = dict()
         self.coords2d_handles_l = dict()
         
-        self.coords2d_ranges = []
+        self.coords2d_ranges = HoverRanges()
         #Dictionary of selected bones and the frame numbers of the selected keyframes
         self.bones_selected_keyframes = dict() 
         self.bones_selected_handles_r = dict()

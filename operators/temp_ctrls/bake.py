@@ -23,6 +23,7 @@ import bpy
 from mathutils import Matrix
 import numpy as np
 from .. import anim_tools
+from ...core import selection
 from ...core import animdata
 from .registry import find_empty_ctrl
 from .constraints import get_con_influence, get_constrained_bones
@@ -287,34 +288,69 @@ def set_ctrl_matrix(bones, ctrls):
     bones_matrices = anim_tools.reorder_bones_matrices(bones_matrices, constrained)
     anim_tools.paste_bones_matrices(bones_matrices, constrained)
 
+def paste_matrices_by_level(bones_matrices, bones, ancestors_of):
+    '''Give the bones their matrices, parents before children.
+
+    The matrix of a bone can only be set after the new pose of its parents was evaluated.
+    Bones on the same level of the hierarchy never depend on each other, so the scene is
+    evaluated once for a level that needs it, not once for every bone.'''
+    levels = dict()
+    for bone in bones:
+        levels.setdefault(len(ancestors_of(bone)), []).append(bone)
+
+    #the bones that got a matrix since the scene was last evaluated
+    waiting = set()
+    for depth in sorted(levels):
+        if waiting and any(not waiting.isdisjoint(ancestors_of(bone)) for bone in levels[depth]):
+            bpy.context.view_layer.update()
+            waiting.clear()
+        for bone in levels[depth]:
+            if type(bone) != bpy.types.PoseBone:
+                bone.matrix_world = bones_matrices[bone]
+            else:
+                bone.matrix = bones_matrices[bone]
+            waiting.add(bone)
+
 def smartbake_write_keyframes(scene, smartframes, smartfcus, chain = None, bake_ctrls = False, posebones = set()):
+    '''Go through the frames, give the bones their matrices and key them'''
+    #The selection does not change during a bake, while the scene is evaluated on every frame
+    with selection.paused():
+        write_keyframes(scene, smartframes, smartfcus, chain, bake_ctrls, posebones)
+
+def write_keyframes(scene, smartframes, smartfcus, chain, bake_ctrls, posebones):
     #Store the matrix of a bone in case it needs an extra iteration because of constraints
     #Need to update the object as well in case of using empties
     # starttime = time.time()
     constrained = get_constrained_bones(smartfcus)
+    posebones = set(posebones)
+
+    #The hierarchy does not change during the bake, look every bone up only once
+    bones_ancestors = dict()
+    def ancestors_of(bone):
+        if bone not in bones_ancestors:
+            parents = bone.parent_recursive if type(bone) == bpy.types.PoseBone else ()
+            bones_ancestors[bone] = frozenset(parents)
+        return bones_ancestors[bone]
+
+    bones_baked_parents = dict()
+    def baked_parents_of(bone):
+        '''The parents of the bone that are part of this bake, the root first'''
+        if bone not in bones_baked_parents:
+            parents = reversed(bone.parent_recursive) if posebones and type(bone) == bpy.types.PoseBone else ()
+            bones_baked_parents[bone] = tuple(parent for parent in parents if parent in posebones)
+        return bones_baked_parents[bone]
 
     def get_parents_matrices(smartfcurve, bones_matrices):
         #get matrix also for parent bones
-        if not hasattr(bone, 'parent_recursive'):
-            return
-        
-        parent_posebones = set(posebones).intersection(set(bone.parent_recursive))
-        if not parent_posebones:
-            return
-        
-        for p_bone in parent_posebones:
+        for p_bone in baked_parents_of(bone):
             if p_bone in bones_matrices.keys():
                 continue
             get_ctrl_matrix(p_bone, smartfcurve.fcu, smartfcurve, chain, bones_matrices)
 
     def set_parents_matrices(pasted_bones, bones_matrices):
-        #get matrix also for parent bones
-        if not hasattr(bone, 'parent_recursive'):
-            return
-        
         #Get all the parent bones that are also included in this calculation. If they don't have a keyframe, 
         #setting the matrix only on the child bone can cause the wrong matrix
-        parent_posebones = (bone for bone in reversed(bone.parent_recursive) if bone in posebones and bone not in pasted_bones)
+        parent_posebones = [p_bone for p_bone in baked_parents_of(bone) if p_bone not in pasted_bones]
         
         #Pasting the matrix first to all the parent bones
         if parent_posebones:
@@ -331,14 +367,17 @@ def smartbake_write_keyframes(scene, smartframes, smartfcus, chain = None, bake_
     wm = bpy.context.window_manager
     wm.progress_begin(0, len(smartframes))
 
-    for frame in smartframes:
+    #Looking a frame up in a set does not get slower with the length of the animation
+    smartfcus_frames = [(smartfcurve, set(smartfcurve.all_frames)) for smartfcurve in smartfcus.values()]
+
+    for frame_index, frame in enumerate(smartframes):
         scene.frame_set(frame = int(frame), subframe = round(frame % 1, 2))
 
         #assign the matrix only once for each bone
         bones_matrices = dict()
 
-        for smartfcurve in smartfcus.values():
-            if frame not in smartfcurve.all_frames:
+        for smartfcurve, fcu_frames in smartfcus_frames:
+            if frame not in fcu_frames:
                 continue
             fcu = smartfcurve.fcu
 
@@ -365,6 +404,19 @@ def smartbake_write_keyframes(scene, smartframes, smartfcus, chain = None, bake_
 
         #Store the influence and set them to 0 before calculating the matrix without the constraint (to get the offset)
         con_influence = get_con_influence(constrained)
+
+        if not constrained:
+            #No bone needs an extra pass for its constraints: paste level by level
+            bones_to_paste = dict()
+            for bone in bones_matrices:
+                if bone not in bone_fcus:
+                    continue
+                for p_bone in baked_parents_of(bone):
+                    if p_bone in bones_matrices:
+                        bones_to_paste[p_bone] = True
+                bones_to_paste[bone] = True
+            paste_matrices_by_level(bones_matrices, bones_to_paste, ancestors_of)
+            pasted_bones.update(bones_to_paste)
 
         #Paste the matrix to the bones, and add keyframes to them
         for bone, matrix in bones_matrices.items():
@@ -396,7 +448,7 @@ def smartbake_write_keyframes(scene, smartframes, smartfcus, chain = None, bake_
             for con, influence in con_influence.items():
                 con.influence = influence
 
-        wm.progress_update(smartframes.index(frame))
+        wm.progress_update(frame_index)
 
     #####add interpolations#####
     for smartfcurve in smartfcus.values():
