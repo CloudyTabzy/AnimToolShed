@@ -161,8 +161,11 @@ Version 0.2.0, December 2026:
 - The keyframe offset slider handles bone names with quotes and is about
   twice as fast.
 - Blend to Mirror finds the opposite bone with Blender's naming rules.
-- Motion path: a failed start leaves nothing switched on, and moving the mouse
-  over a long path is about eight times faster.
+- Motion path
+  - A failed start leaves nothing switched on.
+  - Moving the mouse over a long path is about eight times faster, and
+    dragging a key or a handle redraws the path 5 to 15 times faster: a path
+    with a key on every frame stays smooth.
 - Relative cursor: switching it off, or disabling the add-on, removes its
   handlers and gives the pivot point back.
 - Multikey

@@ -23,6 +23,7 @@ import bpy
 from .. import anim_tools
 from ...core import animdata
 import math
+import numpy as np
 import operator
 from mathutils import Vector
 from mathutils import Matrix
@@ -382,16 +383,24 @@ def get_frame_keys(obj, fcurves, path, array_len, frames):
     frame_keys = dict() 
     #iterate over the location arrays
     key_fcurves = []
+    frames = set(frames)
+    #outside tweak mode the keys are played on their own frames
+    anim_data = obj.animation_data
+    offset = anim_data.use_nla and anim_data.use_tweak_mode and len(anim_data.nla_tracks)
     for i in range(array_len):
         fcu = fcurves.find(data_path = path, index = i)
         if fcu is None:
             continue
-        for keyframe_point in fcu.keyframe_points:
-            frame = keyframe_point.co[0]
+        #the times of all the keys are read at once, and only the keys on the frames are looked at
+        keyframe_points = fcu.keyframe_points
+        key_times = np.empty(len(keyframe_points) * 2)
+        keyframe_points.foreach_get('co', key_times)
+        for index, frame in enumerate(key_times[::2].tolist()):
             # Subframes will be disabled because they don't exist inside the rounded keyframes
-            frame = round(add_frame_offset(obj, frame),2)
+            frame = round(add_frame_offset(obj, frame) if offset else frame,2)
             if frame not in frames:
                 continue
+            keyframe_point = keyframe_points[index]
             if keyframe_point.interpolation != 'BEZIER':
                 continue
             if frame not in frame_keys:

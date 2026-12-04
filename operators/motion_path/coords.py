@@ -74,21 +74,34 @@ def coords_2d_update(self, context):
             self.coords2d_handles_l = coords_2d_add(self, context, self.bones_handles_left)
 
 def coords_2d_add(self, context, bones_frames_coords):
-    '''Get all the coordinates withing the range value from keys or handles'''
+    '''Get all the coordinates withing the range value from keys or handles. The points of a bone are projected
+    all at once, the way location_3d_to_region_2d projects one point'''
     coords2d_bones_frames = dict()
+    ranges = self.coords2d_ranges
+    perspective = np.array(self.region_data.perspective_matrix)
+    width_half = self.region.width / 2.0
+    height_half = self.region.height / 2.0
     for obj_bonename, keyframes_coords in bones_frames_coords.items():
-        for frame, coord_3d in keyframes_coords.items():
-            coord_2d = bpy_extras.view3d_utils.location_3d_to_region_2d(self.region, self.region_data, coord_3d)
-            if not coord_2d:
+        if not keyframes_coords:
+            continue
+        frames = list(keyframes_coords.keys())
+        coords = np.array([keyframes_coords[frame] for frame in frames], dtype = float).reshape(-1, 3)
+        projected = coords @ perspective[:, :3].T + perspective[:, 3]
+        #a point behind the view has no place on the screen
+        in_front = projected[:, 3] > 0.0
+        w = np.where(in_front, projected[:, 3], 1.0)
+        xs = width_half + width_half * (projected[:, 0] / w)
+        ys = height_half + height_half * (projected[:, 1] / w)
+        for frame, coord_2d, front in zip(frames, zip(xs.tolist(), ys.tolist()), in_front.tolist()):
+            if not front:
                 continue
-            coord_2d = tuple(coord_2d)
             coord_x = int(coord_2d[0])
             coord_y = int(coord_2d[1])
             #continue if the coordinates are out of the screen
             if coord_x < 0 or coord_y < 0:
                 continue
             # the mouse hovers over this point when it is inside the range value around it
-            self.coords2d_ranges.add(coord_x, coord_y)
+            ranges.add(coord_x, coord_y)
             if coord_2d in coords2d_bones_frames:
                 bone_frame = coords2d_bones_frames[coord_2d]
                 bone_frame.update({obj_bonename : frame})
@@ -100,21 +113,24 @@ def coords_2d_add(self, context, bones_frames_coords):
 
 def get_keyframe_coord2d(self):
     '''get the coordinates frame and bone where the mouse is currently hovering'''
-    if (int(self.mouse_x), int(self.mouse_y)) in self.coords2d_ranges:
-        
+    mouse_x, mouse_y = int(self.mouse_x), int(self.mouse_y)
+    if (mouse_x, mouse_y) in self.coords2d_ranges:
+
         #get both coordinates for the keyframes and for the handles
         coords2d_bones_frames = self.coords2d_bones_frames.copy()
         if self.coords2d_handles_r or self.coords2d_handles_l:
             coords2d_bones_frames.update(self.coords2d_handles_r.copy())
             coords2d_bones_frames.update(self.coords2d_handles_l.copy())
-        
-        #creating a dict with the coords and difference from mouse, using the difference as the key to find the coord
+
+        #creating a dict with the coords and difference from mouse, using the difference as the key to find the coord.
+        #The range is read once: every attribute of the operator is looked up through Blender first
+        range_value = self.range_value
         coords_2d_dict = dict()
-        for coord_2d, bone_frame in coords2d_bones_frames.items():              
-            x_diff = abs(int(self.mouse_x) - int(coord_2d[0]))
-            y_diff = abs(int(self.mouse_y) - int(coord_2d[1]))
+        for coord_2d, bone_frame in coords2d_bones_frames.items():
+            x_diff = abs(mouse_x - int(coord_2d[0]))
+            y_diff = abs(mouse_y - int(coord_2d[1]))
             #get all the coords that are inside the range
-            if x_diff <= self.range_value and y_diff <= self.range_value:
+            if x_diff <= range_value and y_diff <= range_value:
                 coords_2d_dict.update({(x_diff, y_diff) : coord_2d})
                 
         if coords_2d_dict:

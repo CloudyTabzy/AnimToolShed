@@ -25,6 +25,7 @@ import gpu
 from gpu_extras.batch import batch_for_shader
 import bpy_extras.view3d_utils
 import math
+import numpy as np
 import blf
 from .notifications import check_notification, get_notification_text
 from .points import check_frame_change
@@ -59,6 +60,13 @@ def draw_frames_callback_px(self, context):
 
     except ReferenceError:
         return
+
+def gpu_array(values):
+    '''Values for a vertex buffer. Blender copies the bytes of an array as they are, so it has to be float32 and
+    contiguous, and an empty array has to be an empty list: Blender takes its size from the first value'''
+    if not len(values):
+        return []
+    return np.ascontiguousarray(values, dtype = np.float32)
 
 # Function to draw the motion path
 def draw_motionpath_callback_px(self, context):
@@ -144,7 +152,10 @@ def draw_motionpath_callback_px(self, context):
     
         
     def update_lines_points():
-        '''Updating the vertex and color information of motion path during iteration'''
+        '''Updating the vertex and color information of the motion path. All the points are worked out at once
+        with numpy, and the settings are read once: a Python loop over the points made every redraw slow on a
+        long path'''
+        nonlocal vertices, key_vertices, col_lines, col_points, col_keys
         if not self.update and not emp.update:
             return        
         #setup the hover attribute with the frame value. Either hover_keyframe, hover_handle_r or hover_handle_l
@@ -162,67 +173,72 @@ def draw_motionpath_callback_px(self, context):
                 elif key == 'handle_l':
                     hover_handle_l = value[obj_bonename]
 
-        #iterate every 3 points, since every point has a 3 coordinate system
-        for i in range(len(points)):
+        frame_current = self.frame_current
+        #the frame of every point, skipping frames that are previous to the visual frames
+        frames = np.arange(len(points)) + self.avz_frame_start[obj_bonename]
+        drawn = frames >= self.frame_start[obj_bonename]
+        if emp.frame_range == 'AROUND':
+            before = frame_current - emp.before
+            after = frame_current + emp.after-1
+            drawn &= (frames >= before) & (frames <= after)
+        frames = frames[drawn]
+        vertices = points[drawn]
 
-            #every 3 points are a vector of a frame
-            frame = i + self.avz_frame_start[obj_bonename]
-            #skip frames that are previous to the visual frames
-            if frame < self.frame_start[obj_bonename]:
-                continue
-            
-            if emp.frame_range == 'AROUND':
-                before = self.frame_current - emp.before
-                after = self.frame_current + emp.after-1
-                if frame < before or frame > after:
-                    continue
-            
-            coords = tuple(points[i])
-            vertices.append(coords)
-            #append keyframes for a separate shader
-            if frame in keyframes or frame == hover_keyframe:
-                key_vertices.append(coords)
-                #paint the current frame white
-                if frame == self.frame_current:
-                    keyframe_color = (1.0, 1.0, 1.0, 1.0)
-                else:
-                    keyframe_color = pref.mp_keyframe_color #(1.0, 1.0, 0.0, 1.0)
+        #keyframes get a separate shader
+        is_key = np.isin(frames, keyframes)
+        if hover_keyframe is not None:
+            is_key |= frames == hover_keyframe
+        key_frames = frames[is_key]
+        key_vertices = vertices[is_key]
+        col_keys = np.empty((len(key_frames), 4))
+        col_keys[:] = pref.mp_keyframe_color
+        #paint the current frame white
+        col_keys[key_frames == frame_current] = (1.0, 1.0, 1.0, 1.0)
+        if hover_keyframe is not None:
+            if hover_keyframe in keyframes and self.ctrl:
+                #color the keyframe blue for removal
+                col_keys[key_frames == hover_keyframe] = pref.mp_remove_color
+            else:
+                #color the frame that is going to be added or selected as orange using hover color
+                col_keys[key_frames == hover_keyframe] = pref.mp_hover_color
 
-                if hover_keyframe == frame:
-                    if frame in keyframes and self.ctrl:
-                        #color the keyframe blue for removal
-                        keyframe_color = pref.mp_remove_color # (0.0, 0.5, 1.0, 1.0)
-                    else:
-                        #color the frame that is going to be added or selected as orange using hover color
-                        keyframe_color = pref.mp_hover_color # (1.0, 0.4, 0.0, 1.0)
-                col_keys.append(keyframe_color)
-                
-            # Add the keyframe selection points
-            if obj_bonename in self.bones_selected_keyframes:
-                if frame in self.bones_selected_keyframes[obj_bonename]:
-                    # Color of the points of the selected keyframes
-                    col_sel_keys.append(pref.mp_key_selection_color)
-                    sel_vertices.append(coords)
-                    # Add the handles selection points
-                    update_handles(frame, coords, hover_handle_r, hover_handle_l)
-                    
-            #add the colors for the motion path lines and points
-            if emp.vis_type == 'ALTERNATE':
-                set_alternate_vis_type(col_lines, col_points, frame)
-            elif emp.vis_type == 'BEFORE_AFTER':
-                set_before_after_vis_type(col_lines, col_points, frame)
-            elif emp.vis_type == 'VELOCITY':
-                set_velocity_vis_type(col_lines, col_points, frame)
+        # Add the keyframe selection points, and the handles of the selected keyframes
+        if obj_bonename in self.bones_selected_keyframes:
+            key_selection_color = pref.mp_key_selection_color
+            for i in np.flatnonzero(np.isin(frames, self.bones_selected_keyframes[obj_bonename])):
+                coords = tuple(vertices[i])
+                col_sel_keys.append(key_selection_color)
+                sel_vertices.append(coords)
+                update_handles(frames[i].item(), coords, hover_handle_r, hover_handle_l)
+
+        #the colors for the motion path lines and points
+        color_after = np.array(emp.color_after)
+        color_before = np.array(emp.color_before)
+        if emp.vis_type == 'ALTERNATE':
+            col_lines = np.where((frames % 2 == 0)[:, None], color_after, color_before)
+            col_points = col_lines
+        elif emp.vis_type == 'BEFORE_AFTER':
+            col_lines = np.empty((len(frames), 3))
+            col_lines[frames > frame_current] = color_after
+            col_lines[frames < frame_current] = color_before
+            on_current = frames == frame_current
+            col_lines[on_current] = (color_after + color_before) * 0.5
+            col_points = col_lines.copy()
+            col_points[on_current] = (1.0, 1.0, 1.0)
+        elif emp.vis_type == 'VELOCITY':
+            interpolated_colors = self.bones_interpolated_colors[obj_bonename]
+            col_lines = np.array([interpolated_colors[frame] for frame in frames.tolist()]).reshape(-1, 3)
+            col_points = col_lines
 
     def update_shaders():
         if not self.update and not emp.update:
             return
         if emp.lines:
-            self.batch_line[obj_bonename] = batch_for_shader(shader, 'LINE_STRIP', {"pos": vertices, "color": col_lines})
+            self.batch_line[obj_bonename] = batch_for_shader(shader, 'LINE_STRIP', {"pos": gpu_array(vertices), "color": gpu_array(col_lines)})
         if emp.points:
-            self.batch_points[obj_bonename] = batch_for_shader(shader_points, 'POINTS', {"pos": vertices, "color": col_points})
+            self.batch_points[obj_bonename] = batch_for_shader(shader_points, 'POINTS', {"pos": gpu_array(vertices), "color": gpu_array(col_points)})
         
-        self.batch_keyframes[obj_bonename] = batch_for_shader(shader_points, 'POINTS', {"pos": key_vertices, "color": col_keys})
+        self.batch_keyframes[obj_bonename] = batch_for_shader(shader_points, 'POINTS', {"pos": gpu_array(key_vertices), "color": gpu_array(col_keys)})
         self.batch_selected[obj_bonename] = batch_for_shader(shader_points, 'POINTS', {"pos": sel_vertices, "color": col_sel_keys})
         if handles_vertices:
             self.batch_handles_points = batch_for_shader(shader_points, 'POINTS', {"pos": handles_vertices, "color": col_handles_points})
@@ -231,13 +247,10 @@ def draw_motionpath_callback_px(self, context):
     for obj_bonename, points in self.bones_points.items():
         #get the set of the keyframes frame numbers
         keyframes = self.mp_bones_keys[obj_bonename]
-        vertices = []
-        key_vertices = []
+        vertices = key_vertices = None
         sel_vertices = []
         
-        col_lines = []
-        col_points = []
-        col_keys = []
+        col_lines = col_points = col_keys = None
         
         col_sel_keys = []
 

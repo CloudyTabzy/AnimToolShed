@@ -236,6 +236,15 @@ def initialize_prop_edit_coord2d(self, context, obj_bonename):
                 self.bones_frames_coords2d[bone] = dict()
             self.bones_frames_coords2d[bone][frame] = coords2d
 
+    # The frames of each path in this order, their index, and the distance on the screen from one to the next.
+    # They stay the same during the drag, so they are not worked out again on every mouse move
+    self.prop_edit_paths = dict()
+    for bone, frames_coords2d in self.bones_frames_coords2d.items():
+        frames = list(frames_coords2d.keys())
+        coords = np.array([frames_coords2d[f] for f in frames])
+        distances = np.linalg.norm(np.diff(coords, axis=0), axis=1).tolist()
+        self.prop_edit_paths[bone] = (frames, {f: i for i, f in enumerate(frames)}, distances)
+
     # Getting the coord2d where the circle is going to be displayed
     frame = self.current_hover_frame[1]
     coords2d =  self.bones_frames_coords2d[obj_bonename][frame]
@@ -825,8 +834,7 @@ def edit_prop_frames(self, obj_bonename, frame, prev_k_dist, next_k_dist):
     if not emp.prop_edit:
         return None, None
 
-    frames_coords2d = self.bones_frames_coords2d[obj_bonename]
-    if frame not in frames_coords2d:
+    if frame not in self.bones_frames_coords2d[obj_bonename]:
         return None, None
 
     if not hasattr(self, 'prop_editor'):
@@ -836,15 +844,11 @@ def edit_prop_frames(self, obj_bonename, frame, prev_k_dist, next_k_dist):
         i = round(frame - self.avz_frame_start[obj_bonename])
         self.bones_points[obj_bonename][i] = self.initial_bones_points[obj_bonename][i]
 
-    frames = np.array(list(frames_coords2d.keys()))
-    index = np.where(frames == frame)[0][0]
-
-    # Precompute 2D coords as array
-    coords = np.array([frames_coords2d[f] for f in frames])
-
-    # Compute Euclidean distance between consecutive frames (vectorized)
-    diffs = np.diff(coords, axis=0)                   # Shape (N-1, 2)
-    distances = np.linalg.norm(diffs, axis=1)         # Shape (N-1,)
+    # The frames in the order of the path and the distance between consecutive frames
+    frames, frame_index, distances = self.prop_edit_paths[obj_bonename]
+    index = frame_index[frame]
+    moved = self.frames_distance[obj_bonename]
+    radius = emp.radius
 
     # ================================
     # Next neighbors
@@ -852,16 +856,16 @@ def edit_prop_frames(self, obj_bonename, frame, prev_k_dist, next_k_dist):
     total_dist = 0.0
     for i in range(index + 1, len(frames)):
         # If distance is already known, stop early
-        if frames[i] in self.frames_distance[obj_bonename]:
+        if frames[i] in moved:
             break
 
         # Add Euclidean step distance
         total_dist += distances[i - 1]  # distance between frames[i-1] and frames[i]
-        if total_dist > emp.radius:
+        if total_dist > radius:
             reset_frame_points(frames[i])
             break
 
-        n_dist = total_dist / emp.radius
+        n_dist = total_dist / radius
         next_k_dist[frames[i]] = (frame, n_dist)
 
     # ================================
@@ -869,15 +873,15 @@ def edit_prop_frames(self, obj_bonename, frame, prev_k_dist, next_k_dist):
     # ================================
     total_dist = 0.0
     for i in range(index - 1, -1, -1):
-        if frames[i] in self.frames_distance[obj_bonename]:
+        if frames[i] in moved:
             break
 
         total_dist += distances[i]  # distance between frames[i] and frames[i+1]
-        if total_dist > emp.radius:
+        if total_dist > radius:
             reset_frame_points(frames[i])
             break
 
-        n_dist = total_dist / emp.radius
+        n_dist = total_dist / radius
         prev_k_dist[frames[i]] = (frame, n_dist)
 
     return prev_k_dist, next_k_dist
