@@ -160,7 +160,13 @@ def rotation_values(pb, matrix):
         return Vector(rotation.to_euler(pb.rotation_mode, pb.rotation_euler))
     quaternion = rotation.to_quaternion()
     if pb.rotation_mode == 'AXIS_ANGLE':
+        #a turn by -a about an axis is a turn by a about the flipped axis, and a full turn more is the same rotation:
+        #take the form of the bone's own values
         axis, angle = quaternion.to_axis_angle()
+        own_angle, own_axis = pb.rotation_axis_angle[0], Vector(pb.rotation_axis_angle[1:])
+        if axis.dot(own_axis) < 0:
+            axis, angle = -axis, -angle
+        angle += math.tau * round((own_angle - angle) / math.tau)
         return Vector((angle, *axis))
     quaternion.make_compatible(pb.rotation_quaternion)
     return quaternion

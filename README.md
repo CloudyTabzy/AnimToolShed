@@ -179,7 +179,9 @@ Version 0.2.0, December 2026:
     In the NLA the handles are drawn where the key's blend puts them.
   - On a rotation path a dragged key turns the bone to where it was dropped in
     the NLA too, an euler key turned past 180 degrees stays on its side, and
-    the handles stay on the path of an armature that is moved or turned.
+    the handles stay on the path of an armature that is moved or turned. A
+    bone in axis-angle mode whose keys turn by a negative angle no longer
+    turns the wrong way when its key is dragged.
   - A key that a scaled strip plays between two frames has handles and takes
     a new handle type; a handle type chosen with no key selected is no longer
     applied to the next key; Shift pressed outside the view counts.
