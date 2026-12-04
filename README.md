@@ -166,6 +166,11 @@ Version 0.2.0, December 2026:
   - Moving the mouse over a long path is about eight times faster, and
     dragging a key or a handle redraws the path 5 to 15 times faster: a path
     with a key on every frame stays smooth.
+  - The selection and smooth brushes no longer stop the motion path when keys
+    of another path are under the brush, and one stroke of the selection
+    brush is one undo step.
+  - On a rotation path, selecting the first or the last key no longer stops
+    the motion path, and their handles are drawn next to them.
 - Relative cursor: switching it off, or disabling the add-on, removes its
   handlers and gives the pivot point back.
 - Multikey

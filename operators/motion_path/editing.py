@@ -589,11 +589,12 @@ def get_smooth_frames_n_dist(self, context, obj_bonename):
     # Get the points that are in range
     points_in_range = all_coords2d[in_range_mask]
     
-    # Build dict: frame -> normalized distance
-    frames_n_dist = {
-        self.coords2d_bones_frames[tuple(coord)][obj_bonename]: d
-        for coord, d in zip(points_in_range, norm_dist)
-    }
+    # Build dict: frame -> normalized distance. The keys of other paths in range are left out
+    frames_n_dist = dict()
+    for coord, d in zip(points_in_range, norm_dist):
+        bones_frames = self.coords2d_bones_frames[tuple(coord)]
+        if obj_bonename in bones_frames:
+            frames_n_dist[bones_frames[obj_bonename]] = d
     
     return frames_n_dist
 
@@ -615,11 +616,15 @@ def circle_select_keyframes(self, context, event):
     if event.type == self.select_mouse:
         if event.value == 'PRESS' and not self.select_circle:
             self.select_circle = True
+            self.select_circle_changed = False
             return True
-        # Turn off on release
+        # Turn off on release. The whole stroke is one undo step
         elif event.value == 'RELEASE'and self.select_circle:
             get_handles(self, context)
             self.select_circle = False
+            if self.select_circle_changed:
+                context.scene.emp.selected_keyframes = serialize_dict(self.bones_selected_keyframes)
+                bpy.ops.ed.undo_push(message = 'Select Motion Path Keyframes')
             return True
         
     if not self.select_circle:
@@ -627,11 +632,12 @@ def circle_select_keyframes(self, context, event):
     
     frames_n_dist = get_smooth_frames_n_dist(self, context, obj_bonename)
 
+    changed = False
     for frame in frames_n_dist.keys():
         if self.shift:
-            if frame in self.bones_selected_keyframes[obj_bonename]:
+            if frame in self.bones_selected_keyframes.get(obj_bonename, ()):
                 self.bones_selected_keyframes[obj_bonename].remove(frame)
-                self.update = True
+                changed = True
 
                 # Remove frame from handles if existing there
                 self.bones_handles_left.get(obj_bonename, {}).pop(frame, None)
@@ -641,14 +647,14 @@ def circle_select_keyframes(self, context, event):
             if obj_bonename in self.bones_selected_keyframes:
                 if frame not in self.bones_selected_keyframes[obj_bonename]:
                     self.bones_selected_keyframes[obj_bonename].append(frame)
-                    self.update = True
+                    changed = True
             else:
                 self.bones_selected_keyframes.update({obj_bonename : [frame]})
-                self.update = True
+                changed = True
 
-    if self.update:
-        context.scene.emp.selected_keyframes = serialize_dict(self.bones_selected_keyframes)
-        bpy.ops.ed.undo_push(message = 'Add / Remove Keyframe')
+    if changed:
+        self.select_circle_changed = True
+        self.update = True
         self.area.tag_redraw()
     return True
 

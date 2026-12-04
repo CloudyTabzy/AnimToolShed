@@ -468,6 +468,16 @@ def handles_add_to_value(value_add, fcu, frame, influence, blend_type, blend_typ
             
     return value_add
 
+def path_point_at(self, obj_bonename, frame):
+    '''The place on the path at a frame between two of its points. The handles of the first and the last key
+    lie before and after the path: there the path goes on in the direction of its first or last step'''
+    points = self.bones_points[obj_bonename]
+    if len(points) < 2:
+        return Vector(points[0])
+    position = frame - self.avz_frame_start[obj_bonename]
+    i = min(max(math.floor(position), 0), len(points) - 2)
+    return Vector(points[i]).lerp(Vector(points[i + 1]), position - i)
+
 def get_handles(self, context):
     '''Getting the coordinates and frames of the handles'''
     if not self.bones_selected_keyframes:
@@ -517,10 +527,7 @@ def get_handles(self, context):
             else:
                 # In case of rotation motion path, get only the coordinates of the tail
                 # Can eventually do this without using frame_set, just recalculating the subframe
-                handle_r_i = int(handles_right_frame) - self.avz_frame_start[obj_bonename]
-                right_coord = Vector(self.bones_points[obj_bonename][handle_r_i])
-                next_coord = Vector(self.bones_points[obj_bonename][handle_r_i+1])
-                handle_right_coords = right_coord.lerp(next_coord, handles_right_frame % 1)
+                handle_right_coords = path_point_at(self, obj_bonename, handles_right_frame)
 
             if self.channels == 'HEADS':
                 #Getting the coordinates for the Left handles
@@ -530,10 +537,7 @@ def get_handles(self, context):
                 handle_left_coords = bone_left_matrix @ bone_left_matrix_basis.inverted() @ Vector(handle_left_values) 
             else:
                 # In case of rotation motion path, get only the coordinates of the tail
-                handle_l_i = int(handles_left_frame) - self.avz_frame_start[obj_bonename]
-                left_coord = Vector(self.bones_points[obj_bonename][handle_l_i])
-                prev_coord = Vector(self.bones_points[obj_bonename][handle_l_i+1])
-                handle_left_coords = left_coord.lerp(prev_coord, handles_left_frame % 1)
+                handle_left_coords = path_point_at(self, obj_bonename, handles_left_frame)
 
             if self.posemode:
                 handle_right_coords =  obj.matrix_world @ handle_right_coords
