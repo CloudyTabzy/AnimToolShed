@@ -31,6 +31,35 @@ from ..core import selection
 # import inspect
 # import time
 
+class SetupSession:
+    '''The Temp Ctrls setup that is being built.
+
+    A setup is made in two steps. First the controllers are created and shown
+    while the options dialog is open, and the options change them through
+    property callbacks. Then the operator finishes the setup. This object is
+    what those steps share. It is empty while no setup is being built.'''
+
+    def __init__(self):
+        self.clear()
+
+    def clear(self):
+        self.rig = None           # the armature that holds the controller bones
+        self.selected = None      # the pose bones the setup is made for
+        self.ctrls = None         # the controllers: pose bones, or empties
+        self.child_names = None   # names of the extra child controller bones
+        self.child_ctrls = None   # the extra child controllers when they are empties
+        self.root_name = None     # name of the root controller bone
+        self.root_ctrl = None     # the root controller when it is an empty
+        self.setup_ids = None     # ids of the setups created in this session
+        self.ik_chains = None     # the chains of a Temp IK setup
+
+    @property
+    def active(self):
+        '''True from the moment the controllers exist until the setup is finished or cancelled'''
+        return self.ctrls is not None
+
+session = SetupSession()
+
 def draw_wgt(scale, bone, shape = 'sphere'):
     if shape == 'BONE': 
         return None
@@ -94,7 +123,7 @@ def get_ctrls_from_selection(scene, ids, controllers, id_type = 'org_id'):
     '''choose which bones are relevant based on the enum selection properties'''
     
     #if setup_ids is in globals then it is running the operator and should be using selected
-    select_filter = 'SELECTED' if 'setup_ids' in globals() else scene.btc.target
+    select_filter = 'SELECTED' if session.setup_ids is not None else scene.btc.target
     ctrls = []
 
     #get the relevant bones
@@ -412,10 +441,10 @@ def constraint_org_to_ctrl(self, ctrls, selected):
     for ctrl, bone in zip(ctrls, selected):
         if ctrl.btc.setup == 'ROOT': #dont need to add constrain for the root bone
             continue
-        if self.child and child_names and ctrl.btc.org != 'ORG': #switch to the child controling the original bone
+        if self.child and session.child_names and ctrl.btc.org != 'ORG': #switch to the child controling the original bone
             # If the ctrls are org bones, then skip assigning to child bones
-            child_name = child_names[ctrls.index(ctrl)]
-            child_ctrl = rig.pose.bones[child_name]
+            child_name = session.child_names[ctrls.index(ctrl)]
+            child_ctrl = session.rig.pose.bones[child_name]
             ctrl = child_ctrl
 
         # add constraints but with attribute filter
@@ -521,14 +550,14 @@ def ctrls_orientation(self, ctrls, child_names):
         return
 
     for i, ctrl in enumerate(ctrls):
-        ctrl_edit = rig.data.edit_bones[ctrl.name]
+        ctrl_edit = session.rig.data.edit_bones[ctrl.name]
         loc, rot, scale = ctrl_edit.matrix.decompose()
         new_rot = mathutils.Euler((0, 0, 0), 'XYZ').to_matrix()
         ctrl_edit.matrix = Matrix.LocRotScale(loc, new_rot, scale)
         
         if not self.child:
             continue
-        child_edit = rig.data.edit_bones[child_names[i]]
+        child_edit = session.rig.data.edit_bones[child_names[i]]
         loc, rot, scale = child_edit.matrix.decompose()
         child_edit.matrix = Matrix.LocRotScale(loc, new_rot, scale)
 
@@ -2447,7 +2476,7 @@ def add_empty_controller(obj, controllers):
 def get_controllers_controlled(context):
     #get all the selected control and controlled rigs
     #if it's during invoke and using setup ids then use it always as selected
-    select_filter = 'SELECTED' if 'setup_ids' in globals() else context.scene.btc.target
+    select_filter = 'SELECTED' if session.setup_ids is not None else context.scene.btc.target
     
     controllers = set()
     controlled_objs = set()
@@ -2669,7 +2698,7 @@ def remove_id(rig, id):
     
 def get_bone_ids(context, id = 'setup_id'):
     
-    select_filter = 'SELECTED' if 'setup_ids' in globals() else context.scene.btc.target
+    select_filter = 'SELECTED' if session.setup_ids is not None else context.scene.btc.target
     
     scene = context.scene
     ids = set()
@@ -3247,20 +3276,64 @@ class LinkTempChains(bpy.types.Operator):
         return {'FINISHED'} 
 
 
+class SetupOperator:
+    '''Shared by the operators that create a Temp Ctrls setup.
+
+    prepare() creates the controllers and finish() bakes the animation to them
+    and constrains the bones. From the interface the options dialog is shown
+    in between, so the options can be seen on the controllers before the bake.
+    From a script, or when Blender repeats the operator, both run in one go.'''
+
+    dialog_width = 200
+    interactive = False
+
+    def invoke(self, context, event):
+        result = self.begin(context, interactive = True)
+        if result is not None:
+            return result
+        return context.window_manager.invoke_props_dialog(self, width = self.dialog_width)
+
+    def execute(self, context):
+        if not session.active:
+            result = self.begin(context, interactive = False)
+            if result is not None:
+                return result
+        try:
+            return self.finish(context)
+        finally:
+            session.clear()
+
+    def begin(self, context, interactive):
+        '''Create the controllers. Returns None when they are ready, otherwise the result the operator ends with'''
+        session.clear()
+        self.interactive = interactive
+        try:
+            result = self.prepare(context)
+        except Exception:
+            session.clear()
+            raise
+        if result is not None:
+            session.clear()
+        return result
+
+    def suggest(self, name, value):
+        '''Set an option to what suits the selection. Without the dialog, a value given by the caller is kept'''
+        if self.interactive or not self.properties.is_property_set(name, ghost = False):
+            setattr(self, name, value)
+
 def target_bone_position(self, context):
     '''get the bone position for track constraint depending on the Axis'''
-    global rig, ctrls, child_names, selected
-    if not 'ctrls' in globals():
+    if not session.active:
         return
 
-    for ctrl, bone in zip(ctrls, selected):
-        if child_names:
+    for ctrl, bone in zip(session.ctrls, session.selected):
+        if session.child_names:
             #get the child before changing the ctrl to edit bone
-            childname = child_names[ctrls.index(ctrl)]
+            childname = session.child_names[session.ctrls.index(ctrl)]
         
-        if rig.mode == 'EDIT':
+        if session.rig.mode == 'EDIT':
             #Switch to edit bones using the posebone name
-            ctrl =  rig.data.edit_bones[ctrl.name]
+            ctrl =  session.rig.data.edit_bones[ctrl.name]
             org_rig = bone.id_data
             if bone.name in org_rig.data.edit_bones:
                 bone = org_rig.data.edit_bones[bone.name]
@@ -3283,18 +3356,18 @@ def target_bone_position(self, context):
         value = [0, 0, 0]
         value[axes[axis]] = ctrl.length * self.offset * dir
         local_translation = mathutils.Vector(value)
-        if rig.mode == 'EDIT':
+        if session.rig.mode == 'EDIT':
             world_translation = ctrl.matrix.to_3x3() @ local_translation
             ctrl.tail += world_translation
             ctrl.head += world_translation
-        elif rig.mode == 'POSE':
+        elif session.rig.mode == 'POSE':
             world_translation = ctrl.matrix_basis.to_3x3() @ local_translation
             ctrl.location += world_translation
             
-        if not child_names:
+        if not session.child_names:
             continue
         #apply the position to the children
-        child = rig.data.edit_bones[childname] if rig.mode == 'EDIT' else rig.pose.bones[childname]
+        child = session.rig.data.edit_bones[childname] if session.rig.mode == 'EDIT' else session.rig.pose.bones[childname]
         child.matrix = ctrl.matrix
         
 def remove_child_ctrls(rig, child_names):
@@ -3306,35 +3379,33 @@ def remove_child_ctrls(rig, child_names):
     return []
 
 def child_prop_edit(self):
-    global ctrls, child_names, rig
 
     child_ctrls = []
     
     if not self.child:# and child_names:
         #Remove child ctrls
-        child_names = remove_child_ctrls(rig, child_names)
+        session.child_names = remove_child_ctrls(session.rig, session.child_names)
         return child_ctrls
     
     #Add child ctrls
-    child_names = []
-    for ctrl_posebone in ctrls:
-        ctrl = rig.data.edit_bones[ctrl_posebone.name]
-        child_ctrl = add_ctrl_bone(rig, ctrl, ctrl, 'Child_', 0.5, orient_world = self.orientation)
+    session.child_names = []
+    for ctrl_posebone in session.ctrls:
+        ctrl = session.rig.data.edit_bones[ctrl_posebone.name]
+        child_ctrl = add_ctrl_bone(session.rig, ctrl, ctrl, 'Child_', 0.5, orient_world = self.orientation)
         child_ctrl.matrix = ctrl.matrix
         child_ctrls.append(child_ctrl)
-        add_bone_to_collection(rig, child_ctrl, col_name = 'Child Ctrls', visible = True)
-        child_names.append(child_ctrl.name)
+        add_bone_to_collection(session.rig, child_ctrl, col_name = 'Child Ctrls', visible = True)
+        session.child_names.append(child_ctrl.name)
         
     return child_ctrls
 
 def child_prop_pose(context):
     #If there are new child bones then assign them the setup id and the shapes
-    global ctrls, child_names, rig
     
-    if not child_names:
+    if not session.child_names:
         return
-    for child_name, ctrl in zip(child_names, ctrls):
-        child = rig.pose.bones[child_name]
+    for child_name, ctrl in zip(session.child_names, session.ctrls):
+        child = session.rig.pose.bones[child_name]
         add_bone_setup_id(child, True, ctrl.btc.setup, 'CTRL', ctrl.btc.setup_id, ctrl.btc.org_id)
         child.rotation_mode = ctrl.rotation_mode
         child.color.palette = context.scene.btc.color_set
@@ -3343,10 +3414,11 @@ def child_prop_pose(context):
     
 def child_prop(self, context):
     '''Add or remove child ctrls using the property in the ui panel'''
-    global ctrls, child_names, rig
+    if not session.active:
+        return
     # rig = self.rig
     
-    if rig.mode != 'EDIT':
+    if session.rig.mode != 'EDIT':
         bpy.ops.object.mode_set(mode = 'EDIT')
     
     child_ctrls = child_prop_edit(self)
@@ -3356,42 +3428,43 @@ def child_prop(self, context):
     child_prop_pose(context)
         
 def flip_prop(self, context):
+    if not session.active:
+        return
 
-    global ctrls, selected, rig, child_names
     
     if self.flip:
         bpy.ops.object.mode_set(mode = 'EDIT')
-        for ctrl in ctrls:
-            ctrl_edit = rig.data.edit_bones[ctrl.name]
+        for ctrl in session.ctrls:
+            ctrl_edit = session.rig.data.edit_bones[ctrl.name]
             flip_editbone(self, ctrl_edit)
             if self.child:
-                child_name = child_names[ctrls.index(ctrl)]
+                child_name = session.child_names[session.ctrls.index(ctrl)]
                 #Flip only the head since the tail is in the middle
-                child_edit = rig.data.edit_bones[child_name]
+                child_edit = session.rig.data.edit_bones[child_name]
                 child_edit.head = ctrl_edit.head
                 
         bpy.ops.object.mode_set(mode = 'POSE')
-        for ctrl, bone in zip(ctrls, selected):
+        for ctrl, bone in zip(session.ctrls, session.selected):
             flip_posebone(context, ctrl, bone)
             
     else:
         bpy.ops.object.mode_set(mode = 'EDIT')
-        for ctrl, bone in zip(ctrls, selected):
-            ctrl_edit = rig.data.edit_bones[ctrl.name]
+        for ctrl, bone in zip(session.ctrls, session.selected):
+            ctrl_edit = session.rig.data.edit_bones[ctrl.name]
             bone_matrix = get_bone_matrix(bone.bone)
             # bone_edit = bone.id_data.data.edit_bones[bone.name]
             ctrl_edit.matrix = bone_matrix
             if self.child:
-                child_name = child_names[ctrls.index(ctrl)]
+                child_name = session.child_names[session.ctrls.index(ctrl)]
                 #Flip only the head since the tail is in the middle
-                child_edit = rig.data.edit_bones[child_name]
+                child_edit = session.rig.data.edit_bones[child_name]
                 child_edit.head = ctrl_edit.head
             
         bpy.ops.object.mode_set(mode = 'POSE')
-        for ctrl, bone in zip(ctrls, selected):
+        for ctrl, bone in zip(session.ctrls, session.selected):
             ctrl.matrix = bone.id_data.matrix_world @ bone.matrix
         
-class TempFK(bpy.types.Operator):
+class TempFK(SetupOperator, bpy.types.Operator):
     """Copy and bake the animation to a temporary FK chain"""
     bl_idname = "anim.bake_to_temp_fk"
     bl_label = "Bake_To_Temp_FK"
@@ -3423,7 +3496,7 @@ class TempFK(bpy.types.Operator):
     def poll(cls, context):
         return len(context.selected_objects) and context.object.mode == 'POSE'
     
-    def invoke(self, context, event):
+    def prepare(self, context):
         obj = context.object
         self.org_obj = obj
         if obj.type != 'ARMATURE':
@@ -3434,15 +3507,14 @@ class TempFK(bpy.types.Operator):
             self.report({'ERROR'},'Selected object is already a control rig')
             return {'CANCELLED'}
         
-        global ctrls, child_names, selected, root_name, rig, setup_ids
         context.scene.btc.ctrl_type = 'BONE'
         
-        selected = context.selected_pose_bones if obj.mode == 'POSE' else []
-        if not selected:
+        session.selected = context.selected_pose_bones if obj.mode == 'POSE' else []
+        if not session.selected:
             return {'CANCELLED'}
         
-        if self.con_back and clean_bone_before_setup(context, selected):
-            self.con_back = False
+        if self.con_back and clean_bone_before_setup(context, session.selected):
+            self.suggest('con_back', False)
         
         self.bone_selection = selection.ordered_bones(context)
 
@@ -3457,10 +3529,10 @@ class TempFK(bpy.types.Operator):
                 flip = True
                 break
         
-        root_name = None
+        session.root_name = None
 
         #if there are no display shapes then use the cube as the default
-        if not any([bone.custom_shape for bone in selected]):
+        if not any([bone.custom_shape for bone in session.selected]):
             # context.scene.btc.shape_type = 'CUBE' <--- is running tempctrl_shape_type too early
             context.scene.btc['shape_type'] = 1
             
@@ -3470,33 +3542,33 @@ class TempFK(bpy.types.Operator):
         get_org_action(obj, self)
         
         ########################################
-        if not selected:
+        if not session.selected:
             return {'CANCELLED'}
         
         self.shape_type = context.scene.btc.shape_type
         self.shape_size = context.scene.btc.shape_size
         root_ctrl = None    
             
-        rig, self.temp_col = add_ctrl_rig(selected)
+        session.rig, self.temp_col = add_ctrl_rig(session.selected)
         #self.rig = rig
         
         bpy.ops.object.mode_set(mode = 'EDIT')
         
         root_update_edit()
         
-        ctrls, child_ctrls = add_control_bones(self, selected, rig, None, self.child)
-        ctrl_names = [ctrl.name for ctrl in ctrls]
-        child_names = [child.name for child in child_ctrls]
+        session.ctrls, child_ctrls = add_control_bones(self, session.selected, session.rig, None, self.child)
+        ctrl_names = [ctrl.name for ctrl in session.ctrls]
+        session.child_names = [child.name for child in child_ctrls]
         
-        for ctrl in ctrls:
-            add_bone_to_collection(rig, ctrl, col_name = 'FK Ctrls', visible = True)
+        for ctrl in session.ctrls:
+            add_bone_to_collection(session.rig, ctrl, col_name = 'FK Ctrls', visible = True)
             if self.child:
-                child_ctrl = child_ctrls[ctrls.index(ctrl)]
+                child_ctrl = child_ctrls[session.ctrls.index(ctrl)]
                 #Flip only the head since the tail is in the middle
                 child_ctrl.head = ctrl.head
                                         
-        ctrl_names = [ctrl.name for ctrl in ctrls]
-        child_names = [child.name for child in child_ctrls]
+        ctrl_names = [ctrl.name for ctrl in session.ctrls]
+        session.child_names = [child.name for child in child_ctrls]
         
         # root_update(context.scene.btc, context)
 
@@ -3504,31 +3576,32 @@ class TempFK(bpy.types.Operator):
         
         bpy.ops.object.mode_set(mode = 'POSE')
         
-        ctrls = [rig.pose.bones[name] for name in ctrl_names]
-        child_ctrls = [rig.pose.bones[name] for name in child_names]
+        session.ctrls = [session.rig.pose.bones[name] for name in ctrl_names]
+        child_ctrls = [session.rig.pose.bones[name] for name in session.child_names]
         
         setup = 'TEMPFK'
-        setup_ids = set()
+        session.setup_ids = set()
         #assign id to root control and the position
         
         if context.scene.btc.root:
             root_update_pose(context.scene.btc, context)
 
-        setup_id = add_id(rig, setup)
-        setup_ids.add(setup_id)
+        setup_id = add_id(session.rig, setup)
+        session.setup_ids.add(setup_id)
         
-        assign_setup_ids(self, context, ctrls, selected, child_ctrls, setup, setup_id)
+        assign_setup_ids(self, context, session.ctrls, session.selected, child_ctrls, setup, setup_id)
         
-        self.flip = flip
+        self.suggest('flip', flip)
         # flip_prop(self, context)
 
         tempctrl_shape_type(self, context)
         
         if not self.org_action:
-            self.orientation = False
-            return wm.invoke_props_dialog(self, width = 200)
-        
-        return wm.invoke_props_dialog(self, width = 250)
+            self.suggest('orientation', False)
+            self.dialog_width = 200
+        else:
+            self.dialog_width = 250
+        return None
 
     def draw(self, context):
         layout = self.layout
@@ -3583,49 +3656,44 @@ class TempFK(bpy.types.Operator):
                     row = layout.row()
                     row.prop_search(btc, 'root_bone', btc.root_object.pose, 'bones', text = '')
  
-    def execute(self, context):
+    def finish(self, context):
         # sec = time.time()
         
-        global ctrls, child_names, selected, root_name, rig, setup_ids
         
-        if self.con_back and clean_bone_before_setup(context, selected):
+        if self.con_back and clean_bone_before_setup(context, session.selected):
             #Clear setup is turned off, then cancelling this operator
             self.report({'ERROR'},'Selected bones are already connected to temp ctrls. Clear current ctrls before continuing')
             self.cancel(context)
             return {'CANCELLED'}
         
-        objs = {bone.id_data for bone in selected}
+        objs = {bone.id_data for bone in session.selected}
         hidden_objs = {obj for obj in context.view_layer.objects if obj and obj.hide_get()}
         included_collections = exclude_collections(self.temp_col, context, objs)
 
-        if 'ctrls' not in globals():
-            self.report({'INFO'},'Not available. Please update the Temp Ctrls from the addon panel')
-            return {'CANCELLED'}
-        
         #create dictionary between selected bones and the temp ctrls
-        selected_ctrls = dict(zip(selected, ctrls))
+        selected_ctrls = dict(zip(session.selected, session.ctrls))
         
         if not context.active_object:
-            context.view_layer.objects.active = rig
+            context.view_layer.objects.active = session.rig
         bpy.ops.object.mode_set(mode = 'EDIT')
         
         # root_ctrl = rig.data.edit_bones[root_name] if root_name else None
-        root_ctrl = parent_ctrls_to_root(root_name, rig, ctrls)
+        root_ctrl = parent_ctrls_to_root(session.root_name, session.rig, session.ctrls)
         if not self.flip:
-            ctrls_orientation(self, ctrls, child_names)
+            ctrls_orientation(self, session.ctrls, session.child_names)
         
         #setup hierarchies    
-        self.create_hierarchy(selected, selected_ctrls, rig)
+        self.create_hierarchy(session.selected, selected_ctrls, session.rig)
           
         #adding helper bones
         if self.flip:
-            orgs, rest = add_control_bones(self, selected, rig, root_ctrl, False, prefix = 'ORG_')
-            mchs, rest = add_control_bones(self, selected, rig, root_ctrl, False, prefix = 'MCH_')
+            orgs, rest = add_control_bones(self, session.selected, session.rig, root_ctrl, False, prefix = 'ORG_')
+            mchs, rest = add_control_bones(self, session.selected, session.rig, root_ctrl, False, prefix = 'MCH_')
             
             #adding the new bones to bone collections
-            for ctrl, mch, org in zip(ctrls, mchs, orgs):
-                add_bone_to_collection(rig, mch, col_name = 'MCH', visible = False)
-                add_bone_to_collection(rig, org, col_name = 'ORG', visible = False)
+            for ctrl, mch, org in zip(session.ctrls, mchs, orgs):
+                add_bone_to_collection(session.rig, mch, col_name = 'MCH', visible = False)
+                add_bone_to_collection(session.rig, org, col_name = 'ORG', visible = False)
                 flip_editbone(self, mch)
                 mch.parent = org
 
@@ -3637,48 +3705,48 @@ class TempFK(bpy.types.Operator):
         con_type = 'COPY_TRANSFORMS'
         
         #Assigning rotation modes
-        for ctrl, bone in zip(ctrls, selected):
+        for ctrl, bone in zip(session.ctrls, session.selected):
             ctrl.rotation_mode = bone.rotation_mode if self.rotation_mode == 'PRESERVE' else self.rotation_mode
 
         #apply the rotation mode to the childs
-        if child_names:
-            for ctrl, childname in zip(ctrls, child_names):
-                rig.pose.bones[childname].rotation_mode = ctrl.rotation_mode
+        if session.child_names:
+            for ctrl, childname in zip(session.ctrls, session.child_names):
+                session.rig.pose.bones[childname].rotation_mode = ctrl.rotation_mode
 
         #if it's not a flipped fk then just bake and finish
         if not self.flip:
             if self.con_back:
-                for ctrl, bone in zip(ctrls, selected):
+                for ctrl, bone in zip(session.ctrls, session.selected):
                     copy_setup_properties(bone, ctrl)
                     # constraint_add(ctrl, bone, con_type)
             
-            root_ctrl, root_org = add_root_to_bake(self, context, rig, root_name, ctrls, selected)
+            root_ctrl, root_org = add_root_to_bake(self, context, session.rig, session.root_name, session.ctrls, session.selected)
             
-            action = create_anim_data_action(rig, self.org_obj)
+            action = create_anim_data_action(session.rig, self.org_obj)
             if action is not None:
-                smartbake_to_ctrls(context, self, selected, ctrls, distance = True)
+                smartbake_to_ctrls(context, self, session.selected, session.ctrls, distance = True)
             else:
-                set_ctrl_matrix(selected, ctrls)
+                set_ctrl_matrix(session.selected, session.ctrls)
             
             # constraints_clear(ctrls)
-            custom_range_switch(context.scene, action, rig)
+            custom_range_switch(context.scene, action, session.rig)
             #if it's using root ctrl reference then remove them from ctrls and selected, to not include anymore in the bake
             if root_org:
-                ctrls.remove(root_ctrl)
-                selected.remove(root_org)
+                session.ctrls.remove(root_ctrl)
+                session.selected.remove(root_org)
             
-            constraint_org_to_ctrl(self, ctrls, selected)
+            constraint_org_to_ctrl(self, session.ctrls, session.selected)
             
             include_collections(included_collections, hidden_objs, self.temp_col, objs)
 
-            del ctrls, child_names, selected, root_name, rig, setup_ids
+            session.clear()
             return {'FINISHED'}
         
         
-        orgs = [rig.pose.bones[name] for name in org_names]
-        mchs = [rig.pose.bones[name] for name in mch_names]
+        orgs = [session.rig.pose.bones[name] for name in org_names]
+        mchs = [session.rig.pose.bones[name] for name in mch_names]
          
-        for ctrl, mch, org, bone in zip(ctrls, mchs, orgs, selected):
+        for ctrl, mch, org, bone in zip(session.ctrls, mchs, orgs, session.selected):
             #copy the ids to the helper bones
             mch.btc.org_id = org.btc.org_id = ctrl.btc.org_id 
             mch.btc.setup_id = org.btc.setup_id = ctrl.btc.setup_id
@@ -3697,25 +3765,25 @@ class TempFK(bpy.types.Operator):
 
         
         #add the root to a copy of the ctrls and selected
-        root_ctrl, root_org =  add_root_to_bake(self, context, rig, root_name, ctrls, selected)
+        root_ctrl, root_org =  add_root_to_bake(self, context, session.rig, session.root_name, session.ctrls, session.selected)
         
-        action = create_anim_data_action(rig, self.org_obj)
+        action = create_anim_data_action(session.rig, self.org_obj)
         
         # self.ws_type = 'COPY'
         if action is not None:
-            smartbake_to_ctrls(context, self, selected, ctrls)
+            smartbake_to_ctrls(context, self, session.selected, session.ctrls)
         else:
             #If there is no action then just set the bones matrices
-            set_ctrl_matrix(selected, ctrls)
+            set_ctrl_matrix(session.selected, session.ctrls)
 
         constraints_clear(orgs)
-        constraints_clear(ctrls)
+        constraints_clear(session.ctrls)
 
-        custom_range_switch(context.scene, action, rig)
+        custom_range_switch(context.scene, action, session.rig)
         #if it's using root ctrl reference then remove them from ctrls and selected
         if root_org:
-            ctrls.remove(root_ctrl)
-            selected.remove(root_org)
+            session.ctrls.remove(root_ctrl)
+            session.selected.remove(root_org)
         
         #reseting values of the org
         for org in orgs:
@@ -3725,30 +3793,29 @@ class TempFK(bpy.types.Operator):
             org.scale = (1,1,1)
             
         bpy.ops.object.mode_set(mode = 'EDIT')
-        child_ctrls = [rig.data.edit_bones[name] for name in child_names]
+        child_ctrls = [session.rig.data.edit_bones[name] for name in session.child_names]
         #switch to the child controling the original bone and reparenting the original to the child ctrl
         
         #In this case the hierarchy and relations with the org bones
-        for ctrl, org, bone in zip(ctrls, orgs, selected):
-            ctrl_edit = rig.data.edit_bones[ctrl.name]
-            org_edit = rig.data.edit_bones[org.name]
+        for ctrl, org, bone in zip(session.ctrls, orgs, session.selected):
+            ctrl_edit = session.rig.data.edit_bones[ctrl.name]
+            org_edit = session.rig.data.edit_bones[org.name]
             if self.child and child_ctrls: 
-                ctrl_edit = child_ctrls[ctrls.index(ctrl)]
+                ctrl_edit = child_ctrls[session.ctrls.index(ctrl)]
             org_edit.parent = ctrl_edit
             
         bpy.ops.object.mode_set(mode = 'POSE')
 
         include_collections(included_collections, hidden_objs, self.temp_col, objs)
         
-        constraint_org_to_ctrl(self, orgs, selected)
+        constraint_org_to_ctrl(self, orgs, session.selected)
            
-        del ctrls, child_names, selected, root_name, rig, setup_ids
+        session.clear()
         return {'FINISHED'}
 
     def cancel(self, context):
         cancel_tempctrls(context)
-        global ctrls, child_names, selected, root_name, rig, setup_ids
-        del ctrls, child_names, selected, root_name, rig, setup_ids
+        session.clear()
         return None
     
     def create_hierarchy(self, bone_selection, selected_ctrls, rig):
@@ -3807,27 +3874,25 @@ def reset_root_bone_ref(self):
 def root_update_edit():
     '''Breaking down properties during edit mode and pose mode
     to be able to use it during invoke without switching so often'''
-    global root_name, rig
     
-    if not root_name:
-        root_ctrl = add_root_bone(rig)
+    if not session.root_name:
+        root_ctrl = add_root_bone(session.rig)
         if root_ctrl:
-            root_name = root_ctrl.name
+            session.root_name = root_ctrl.name
         # move_root_editbone(root_ctrl)
     else:
-        root_ctrl= rig.data.edit_bones[root_name]
+        root_ctrl= session.rig.data.edit_bones[session.root_name]
     
-    return root_name
+    return session.root_name
         
 def root_update_pose(self, context):
-    global root_name, rig, setup_ids
     if reset_root_bone_ref(self):
         self['root_bone'] = ''
         
-    if root_name not in rig.pose.bones:
+    if session.root_name not in session.rig.pose.bones:
         return
     
-    root_ctrl = rig.pose.bones[root_name]
+    root_ctrl = session.rig.pose.bones[session.root_name]
     obj = self.root_object
     #check if root ctrl already exists and connected to other bones
     if len(root_ctrl.children):
@@ -3837,8 +3902,8 @@ def root_update_pose(self, context):
     
     #if it doesn't have already setup id then add it in order to get the shape
     if not root_ctrl.btc.setup_id:
-        root_id = assign_id_root(self, rig, root_ctrl)
-        setup_ids.add(root_id)
+        root_id = assign_id_root(self, session.rig, root_ctrl)
+        session.setup_ids.add(root_id)
         root_ctrl.color.palette = context.scene.btc.color_set
     
     if not obj:
@@ -3859,25 +3924,26 @@ def root_update_pose(self, context):
     
 def root_update(self, context):
     '''checks if the previous selected bone is included in the current selected object'''
-    global ctrls, root_name, rig
+    if not session.active:
+        return
     
     if not self.root:
         return
     
     #For empties run a different function
-    if ctrls[0].id_data.type == 'EMPTY':
+    if session.ctrls[0].id_data.type == 'EMPTY':
         empty_root_update(self, context)
         return
     
     bpy.ops.object.mode_set(mode = 'EDIT')
         
-    if root_name:
+    if session.root_name:
         remove_root_ctrl()
         #switching to pose mode to regsiter the bone
         bpy.ops.object.mode_set(mode = 'POSE')
         bpy.ops.object.mode_set(mode = 'EDIT')
                 
-    root_name = None
+    session.root_name = None
     root_update_edit()
     
     bpy.ops.object.mode_set(mode = 'POSE')
@@ -3887,27 +3953,27 @@ def root_update(self, context):
 
 def remove_root_ctrl():
     '''remove the root bone and the ids connected to it'''
-    global rig, root_name
-    if root_name not in rig.data.edit_bones:
+    if session.root_name not in session.rig.data.edit_bones:
         return
-    if rig.data.edit_bones[root_name].children:
+    if session.rig.data.edit_bones[session.root_name].children:
         return
-    root_id = rig.pose.bones[root_name].btc.setup_id
-    remove_id(rig, rig.pose.bones[root_name].btc.setup_id)
+    root_id = session.rig.pose.bones[session.root_name].btc.setup_id
+    remove_id(session.rig, session.rig.pose.bones[session.root_name].btc.setup_id)
     
     #remove the id from the original bone if it exist
-    root_org = next((bone for bone in rig.animtoolbox.controlled.pose.bones if bone.btc.setup_id == root_id), None)
+    root_org = next((bone for bone in session.rig.animtoolbox.controlled.pose.bones if bone.btc.setup_id == root_id), None)
     if root_org:
         root_org.btc.setup_id = 0
         
-    rig.data.edit_bones.remove(rig.data.edit_bones[root_name])
+    session.rig.data.edit_bones.remove(session.rig.data.edit_bones[session.root_name])
     
 def root_prop(self, context):
     #Add or remove the root control using the property self.root
-    global ctrls, child_names, root_name, rig
+    if not session.active:
+        return
 
     #For empties run a different function
-    if ctrls[0].id_data.type == 'EMPTY':
+    if session.ctrls[0].id_data.type == 'EMPTY':
         empty_root_prop(self, context)
         return
     
@@ -3925,20 +3991,19 @@ def root_prop(self, context):
     # if not root_name:
     #     root_name = next((bone.name for bone in rig.pose.bones if bone.btc.setup == 'ROOT'), None)
     # else:
-    if root_name:
-        root_ctrl = rig.data.edit_bones[root_name]
+    root_ctrl = session.rig.data.edit_bones.get(session.root_name) if session.root_name else None
     
     if not root_ctrl: 
-        root_name = None
+        session.root_name = None
         bpy.ops.object.mode_set(mode = 'POSE')
         return
         
     #if no one is using the root, then REMOVE it
-    if root_name:
+    if session.root_name:
         remove_root_ctrl()
 
     bpy.ops.object.mode_set(mode = 'POSE')
-    root_name = None
+    session.root_name = None
     
 def assign_id_root(self, rig, root_ctrl):
     root_id = add_id(rig, 'ROOT')
@@ -3982,21 +4047,21 @@ def assign_setup_ids(self, context, ctrls, selected, child_ctrls, setup, setup_i
         ctrl.matrix = obj_mat @ bone.matrix
         #give the controller its color
         ctrl.color.palette = context.scene.btc.color_set
-        add_bone_to_collection(rig, ctrl, col_name = 'World Space', visible = True)
+        add_bone_to_collection(session.rig, ctrl, col_name = 'World Space', visible = True)
         
         #Only WorldSpace controls need a new setup id on every iteration 
         # (since every iteration is a new chain)
         if setup in {'WORLDSPACE', 'TRACK_TO', 'WORLDSPACE_CURSOR'}: 
-            setup_id = add_id(rig, setup)
+            setup_id = add_id(session.rig, setup)
 
         # Check if the original bone already has an org id if yes use it, if not then create one
         if bone.btc.org_id:
             org_id = bone.btc.org_id
             #register the org id into the setup id
-            new_org_id = rig.animtoolbox.ctrl_setups[str(setup_id)].org_ids.add()
+            new_org_id = session.rig.animtoolbox.ctrl_setups[str(setup_id)].org_ids.add()
             new_org_id.name = str(org_id)
         else:
-            org_id = add_id(rig, 'NONE', setup_id)
+            org_id = add_id(session.rig, 'NONE', setup_id)
             # Assign the new org_id to the new bone
             bone.btc.org_id = org_id
 
@@ -4151,7 +4216,7 @@ class WorldSpaceProperties:
 
 
 
-class WorldSpaceCtrls(bpy.types.Operator, WorldSpaceProperties):
+class WorldSpaceCtrls(SetupOperator, bpy.types.Operator, WorldSpaceProperties):
 
     """Copy and bake the animation to temporary controls"""
     bl_idname = "anim.bake_to_ctrl"
@@ -4172,7 +4237,7 @@ class WorldSpaceCtrls(bpy.types.Operator, WorldSpaceProperties):
     def poll(cls, context):
         return len(context.selected_objects) and context.object.mode == 'POSE'
 
-    def invoke(self, context, event):
+    def prepare(self, context):
 
         obj = context.object
         self.org_obj = obj
@@ -4189,27 +4254,26 @@ class WorldSpaceCtrls(bpy.types.Operator, WorldSpaceProperties):
         #     self.report({'ERROR'},'Selected bones already have a chain applied to them')
         #     return {'CANCELLED'}
         
-        global ctrls, child_names, selected, root_name, rig, setup_ids
         context.scene.btc.ctrl_type = 'BONE'
-        selected = context.selected_pose_bones if obj.mode == 'POSE' else []
+        session.selected = context.selected_pose_bones if obj.mode == 'POSE' else []
         
-        if not selected:
+        if not session.selected:
             return {'CANCELLED'}
 
-        if self.con_back and clean_bone_before_setup(context, selected):
-            self.con_back = False
+        if self.con_back and clean_bone_before_setup(context, session.selected):
+            self.suggest('con_back', False)
         
-        setup_ids = set()
+        session.setup_ids = set()
         #if there are no display shapes then use the cube as the default
-        if not any([bone.custom_shape for bone in selected]):
+        if not any([bone.custom_shape for bone in session.selected]):
             # scene.btc.shape_type = 'CUBE'
             scene.btc['shape_type'] = 1
         
-        root_name = None
+        session.root_name = None
         self.message = None
         #Connected bones get Track WS type by default since they can only rotate
-        if any([posebone.bone.use_connect for posebone in selected]):
-            self.ws_type = 'TRACK'
+        if any([posebone.bone.use_connect for posebone in session.selected]):
+            self.suggest('ws_type', 'TRACK')
             self.message = 'Some of the bones are connected, using Type: Track by default.'
 
         bake_layers_default(obj, scene)
@@ -4222,21 +4286,21 @@ class WorldSpaceCtrls(bpy.types.Operator, WorldSpaceProperties):
         self.shape_size = scene.btc.shape_size
         root_ctrl = None   
         #getting the rig and its collection
-        rig, self.temp_col = add_ctrl_rig(selected)
+        session.rig, self.temp_col = add_ctrl_rig(session.selected)
         
         bpy.ops.object.mode_set(mode = 'EDIT')
 
-        root_ctrl = add_root_bone(rig)
+        root_ctrl = add_root_bone(session.rig)
         if root_ctrl:
-            root_name = root_ctrl.name
+            session.root_name = root_ctrl.name
         
-        ctrls, child_ctrls = add_control_bones(self, selected, rig, None, self.child)
-        ctrl_names = [ctrl.name for ctrl in ctrls]
-        child_names = [child.name for child in child_ctrls]
+        session.ctrls, child_ctrls = add_control_bones(self, session.selected, session.rig, None, self.child)
+        ctrl_names = [ctrl.name for ctrl in session.ctrls]
+        session.child_names = [child.name for child in child_ctrls]
         
         # root_update(context.scene.btc, context)
         if scene.btc.root:
-            root_name = root_update_edit()
+            session.root_name = root_update_edit()
         ###################################
         
         bpy.ops.object.mode_set(mode = 'POSE')
@@ -4244,21 +4308,22 @@ class WorldSpaceCtrls(bpy.types.Operator, WorldSpaceProperties):
         if scene.btc.root:
             root_update_pose(scene.btc, context)
         
-        ctrls = [rig.pose.bones[name] for name in ctrl_names]
-        child_ctrls = [rig.pose.bones[name] for name in child_names]
+        session.ctrls = [session.rig.pose.bones[name] for name in ctrl_names]
+        child_ctrls = [session.rig.pose.bones[name] for name in session.child_names]
 
         self.setup_type = {'COPY' : 'WORLDSPACE', 'TRACK' : 'TRACK_TO', 'CURSOR' : 'WORLDSPACE_CURSOR'}
 
         setup = self.setup_type[self.ws_type]
 
         setup_id = None
-        assign_setup_ids(self, context, ctrls, selected, child_ctrls, setup, setup_id)
+        assign_setup_ids(self, context, session.ctrls, session.selected, child_ctrls, setup, setup_id)
 
         tempctrl_shape_type(self, context)
         
         target_bone_position(self, context)
 
-        return wm.invoke_props_dialog(self, width = 250)
+        self.dialog_width = 250
+        return None
 
     def draw(self, context):
         layout = self.layout
@@ -4332,69 +4397,64 @@ class WorldSpaceCtrls(bpy.types.Operator, WorldSpaceProperties):
                     row = layout.row()
                     row.prop_search(btc, 'root_bone', btc.root_object.pose, 'bones', text = '')
                     
-    def execute(self, context):
+    def finish(self, context):
         # sec = time.time()
         
         # obj = context.object
-        global ctrls, child_names, selected, root_name, rig, setup_ids
         
-        if self.con_back and clean_bone_before_setup(context, selected):
+        if self.con_back and clean_bone_before_setup(context, session.selected):
             #Clear setup is turned off, then cancelling this operator
             self.report({'ERROR'},'Selected bones are already connected to temp ctrls. Clear current ctrls before continuing')
             self.cancel(context)
             return {'CANCELLED'}
         
-        if 'ctrls' not in globals():
-            self.report({'INFO'},'Not available. Please update the Temp Ctrls from the addon panel')
-            return {'CANCELLED'}
-        
-        if not selected:
+        if not session.selected:
             return {'CANCELLED'}
 
-        objs = {bone.id_data for bone in selected}
+        objs = {bone.id_data for bone in session.selected}
         hidden_objs = {obj for obj in context.view_layer.objects if obj and obj.hide_get()}
         included_collections = exclude_collections(self.temp_col, context, objs)
 
         #store the matrices for the target ctrls before changing their position in edit mode
         ctrl_matrices = dict()
-        for ctrl in ctrls:
+        for ctrl in session.ctrls:
             ctrl_matrices.update({ctrl: ctrl.matrix.copy()})
             
         bpy.ops.object.mode_set(mode = 'EDIT')
-        root_ctrl = parent_ctrls_to_root(root_name, rig, ctrls)
+        root_ctrl = parent_ctrls_to_root(session.root_name, session.rig, session.ctrls)
 
         if self.ws_type == 'TRACK':
             target_bone_position(self, context)
 
         elif self.ws_type == 'CURSOR':
             # In case of cursor pivot it's using extra org bones at the original bones position
-            orgs, rest = add_control_bones(self, selected, rig, root_ctrl, False, prefix = 'ORG_')
-            for ctrl, org in zip(ctrls, orgs):
-                add_bone_to_collection(rig, org, col_name = 'ORG', visible = False)
+            orgs, rest = add_control_bones(self, session.selected, session.rig, root_ctrl, False, prefix = 'ORG_')
+            for ctrl, org in zip(session.ctrls, orgs):
+                add_bone_to_collection(session.rig, org, col_name = 'ORG', visible = False)
                 if self.child:
-                    i = ctrls.index(ctrl)
+                    i = session.ctrls.index(ctrl)
                     #Assign the child ctrl bone as the parent of org
-                    org.parent = rig.data.edit_bones[child_names[i]]
+                    org.parent = session.rig.data.edit_bones[session.child_names[i]]
                 else:
-                    org.parent = rig.data.edit_bones[ctrl.name]
+                    org.parent = session.rig.data.edit_bones[ctrl.name]
 
             org_names = [org.name for org in orgs]
 
-        ctrls_orientation(self, ctrls, child_names)
+        ctrls_orientation(self, session.ctrls, session.child_names)
         
-        mch_names = add_twist_helpers(self, selected, root_name)
+        mch_names = add_twist_helpers(self, session.selected, session.root_name)
 
         ############################ POSE MODE ############################
 
         bpy.ops.object.mode_set(mode = 'POSE')
 
-        mch_bones = [rig.pose.bones[name] for name in mch_names]
+        mch_bones = [session.rig.pose.bones[name] for name in mch_names]
         
         #Getting the setup based on the dict inside invoke function
         setup = self.setup_type[self.ws_type]
 
         #Add the constraints to the ctrls
-        for ctrl, bone in zip(ctrls, selected):            
+        for ctrl, bone in zip(session.ctrls, session.selected):            
             #update the setup in case it was changed to
             ctrl.btc.setup = setup
 
@@ -4420,75 +4480,74 @@ class WorldSpaceCtrls(bpy.types.Operator, WorldSpaceProperties):
                 constraint_add(ctrl.custom_shape_transform, target, 'COPY_TRANSFORMS')
             
         #apply the rotation mode to the childs
-        if child_names:
-            for ctrl, childname in zip(ctrls, child_names):
-                rig.pose.bones[childname].rotation_mode = ctrl.rotation_mode
+        if session.child_names:
+            for ctrl, childname in zip(session.ctrls, session.child_names):
+                session.rig.pose.bones[childname].rotation_mode = ctrl.rotation_mode
         
         context.view_layer.update()
 
         # Adding org bones in case of using Cursor pivot type
         if self.ws_type == 'CURSOR':
-            orgs = setup_ws_cursor_posemode(org_names, ctrls, selected)
+            orgs = setup_ws_cursor_posemode(org_names, session.ctrls, session.selected)
 
-        setup_twist_helpers(mch_bones, selected, ctrls)
+        setup_twist_helpers(mch_bones, session.selected, session.ctrls)
 
         #Add the root bone into the bake if necessery
         root_org = None
-        if root_name and root_name in rig.pose.bones:
-            root_ctrl = rig.pose.bones[root_name]
-            if check_root_fcurves(context, rig, self.org_obj, root_ctrl):
+        if session.root_name and session.root_name in session.rig.pose.bones:
+            root_ctrl = session.rig.pose.bones[session.root_name]
+            if check_root_fcurves(context, session.rig, self.org_obj, root_ctrl):
                 root_org = self.org_obj.pose.bones[context.scene.btc.root_bone]
                 root_ctrl.rotation_mode = root_org.rotation_mode
-                ctrls.insert(0, root_ctrl)
-                selected.insert(0, root_org)
+                session.ctrls.insert(0, root_ctrl)
+                session.selected.insert(0, root_org)
 
-        action = create_anim_data_action(rig, self.org_obj)
+        action = create_anim_data_action(session.rig, self.org_obj)
         
         if action is not None:
-            smartbake_to_ctrls(context, self, selected, ctrls, distance = True)
+            smartbake_to_ctrls(context, self, session.selected, session.ctrls, distance = True)
                 
         include_collections(included_collections, hidden_objs, self.temp_col, objs)
         
         #Constrains the selected bones back to the controls
         if not self.con_back:
-            del ctrls, child_names, selected, root_name, rig, setup_ids
+            session.clear()
             return {'FINISHED'}
 
         #if it's using root ctrl reference then remove them from ctrls and selected
         if root_org:
-            ctrls.remove(root_ctrl)
-            selected.remove(root_org)
+            session.ctrls.remove(root_ctrl)
+            session.selected.remove(root_org)
         
         if self.ws_type == 'CURSOR':
-            constraint_org_to_ctrl(self, orgs, selected)
+            constraint_org_to_ctrl(self, orgs, session.selected)
         else:
-            constraint_org_to_ctrl(self, ctrls, selected)
+            constraint_org_to_ctrl(self, session.ctrls, session.selected)
             
-        rig.select_set(True)
-        context.view_layer.objects.active = rig
-        rig.data.bones.active = rig.data.bones[ctrl.name]
-        if root_name:
-            if root_name in rig.pose.bones:
-                rig.pose.bones[root_name].select = False
+        session.rig.select_set(True)
+        context.view_layer.objects.active = session.rig
+        session.rig.data.bones.active = session.rig.data.bones[ctrl.name]
+        if session.root_name:
+            if session.root_name in session.rig.pose.bones:
+                session.rig.pose.bones[session.root_name].select = False
         
-        custom_range_switch(context.scene, action, rig)
+        custom_range_switch(context.scene, action, session.rig)
 
         #Start the selection order again from the new selection
         selection.reset(context)
         # print('\nseconds\n', time.time() - sec)
         
-        del ctrls, child_names, selected, root_name, rig, setup_ids
+        session.clear()
         return {'FINISHED'}
     
     def cancel(self, context):
         cancel_tempctrls(context)
-        global ctrls, child_names, selected, root_name, rig, setup_ids
-        del ctrls, child_names, selected, root_name, rig, setup_ids
+        session.clear()
         return None
 
 def setup_ws_cursor_posemode(org_names, ctrls, selected):
     
-    orgs = [rig.pose.bones[name] for name in org_names]
+    orgs = [session.rig.pose.bones[name] for name in org_names]
     for ctrl, org, bone in zip(ctrls, orgs, selected):
         #copy the ids to the helper bones
         org.btc.org_id = ctrl.btc.org_id 
@@ -4503,11 +4562,10 @@ def setup_ws_cursor_posemode(org_names, ctrls, selected):
     return orgs
 
 def cancel_tempctrls(context):
-    global rig, setup_ids, root_name, selected
     #remove control rigs and empties
     controllers, controlled_objs = get_controllers_controlled(context)
-    remove_selected(context, setup_ids, controllers)
-    remove_org_bone_id(selected, setup_ids)
+    remove_selected(context, session.setup_ids, controllers)
+    remove_org_bone_id(session.selected, session.setup_ids)
     # remove_ctrls(context)
     remove_collection()
     switch_to_original_obj(context, controlled_objs)
@@ -4526,8 +4584,8 @@ class AddEmptyCtrls(bpy.types.Operator):
         return len(context.selected_objects) and context.object.mode == 'POSE'
 
     def add_setup(self, ctrl, setup, color):
-        setup_id = add_id(rig, setup)
-        org_id = add_id(rig, 'NONE', setup_id)
+        setup_id = add_id(session.rig, setup)
+        org_id = add_id(session.rig, 'NONE', setup_id)
         add_bone_setup_id(ctrl, False, setup, 'CTRL', setup_id, org_id)
 
         ctrl.color.palette = color
@@ -4540,10 +4598,9 @@ class AddEmptyCtrls(bpy.types.Operator):
             self.report({'ERROR'},'Currently works only with Armature objects')
             return {'CANCELLED'}
         
-        global ctrls, child_names, selected, rig, setup_ids
-        selected = context.selected_pose_bones if obj.mode == 'POSE' else []
+        session.selected = context.selected_pose_bones if obj.mode == 'POSE' else []
         
-        setup_ids = set()
+        session.setup_ids = set()
             
         self.shape_type = scene.btc.shape_type
         self.shape_size = scene.btc.shape_size
@@ -4554,16 +4611,16 @@ class AddEmptyCtrls(bpy.types.Operator):
             context.view_layer.objects.active = controlled_obj
 
         #getting the rig and its collection
-        rig, self.temp_col = add_ctrl_rig(selected)
+        session.rig, self.temp_col = add_ctrl_rig(session.selected)
         
         bpy.ops.object.mode_set(mode = 'EDIT')
 
-        if selected:
-            ctrls, child_ctrls = add_control_bones(self, selected, rig, None, False)
-            ctrl_names = [ctrl.name for ctrl in ctrls]
+        if session.selected:
+            session.ctrls, child_ctrls = add_control_bones(self, session.selected, session.rig, None, False)
+            ctrl_names = [ctrl.name for ctrl in session.ctrls]
         else:
             #Adds an empty bone at the cursor position
-            ctrl_bone = add_ctrl_bone(rig, None, None)
+            ctrl_bone = add_ctrl_bone(session.rig, None, None)
             ctrl_name = ctrl_bone.name
             ctrl_bone.select = True
         ###################################
@@ -4572,24 +4629,24 @@ class AddEmptyCtrls(bpy.types.Operator):
 
         color = context.scene.btc.color_set
         
-        if selected:
+        if session.selected:
             # Controls Based on Existing bones
-            ctrls = [rig.pose.bones[name] for name in ctrl_names]
-            for ctrl, bone in zip(ctrls, selected):
+            session.ctrls = [session.rig.pose.bones[name] for name in ctrl_names]
+            for ctrl, bone in zip(session.ctrls, session.selected):
                 matrix = get_bone_matrix(bone)
                 matrix = bone.id_data.matrix_world @ matrix
                 ctrl.matrix = matrix
                 self.add_setup(ctrl, 'WORLDSPACE', color)
         else:
             # Control Based on Cursor
-            ctrl = rig.pose.bones[ctrl_name]
+            ctrl = session.rig.pose.bones[ctrl_name]
             ctrl.matrix = scene.cursor.matrix.copy()
             self.add_setup(ctrl, 'WORLDSPACE_CURSOR', color)
 
         #deselect the original bones and set the new ctrls active
-        for bone in selected:
+        for bone in session.selected:
             bone.select = False
-        rig.data.bones.active = rig.data.bones[ctrl.name]
+        session.rig.data.bones.active = session.rig.data.bones[ctrl.name]
 
         tempctrl_shape_type(context.scene.btc, context)
         
@@ -4615,10 +4672,11 @@ def custom_range_switch(scene, action, rig):
 
 def empty_child_prop(self, context):
     '''Add or remove EMPTY child ctrls using the property in the ui panel'''
-    global ctrls, child_ctrls
+    if not session.active:
+        return
     
     if self.child:
-        for ctrl in ctrls:
+        for ctrl in session.ctrls:
             child_empty = add_empty(context, ctrl, 'Child_')
             child_empty.parent = ctrl
             child_empty.matrix_parent_inverse = ctrl.matrix_world.inverted()
@@ -4630,36 +4688,38 @@ def empty_child_prop(self, context):
             child_empty.animtoolbox.controlled = ctrl.animtoolbox.controlled
             register_ctrl(child_empty, ctrl.animtoolbox.controlled)
         
-            child_ctrls.append(child_empty)
+            session.child_ctrls.append(child_empty)
             
-    elif child_ctrls:
-        for child in child_ctrls:
+    elif session.child_ctrls:
+        for child in session.child_ctrls:
             remove_empty_item(context, child)
 
-        child_ctrls = []
+        session.child_ctrls = []
 
 def empty_root_update(self, context):
-    global root_ctrl
+    if not session.active:
+        return
         
     if not self.root_object:
         #get the cursor position also in pose mode
-        root_ctrl.matrix_world = Matrix.Identity(4)
-        root_ctrl.matrix_world.translation = context.scene.cursor.matrix.translation
+        session.root_ctrl.matrix_world = Matrix.Identity(4)
+        session.root_ctrl.matrix_world.translation = context.scene.cursor.matrix.translation
         return
     
     if self.root_bone in self.root_object.data.bones:
         #get the bone ref position
         ref_bone = self.root_object.pose.bones[self.root_bone]
-        root_ctrl.matrix_world = ref_bone.matrix
-        ref_bone.btc.setup_id = root_ctrl.animtoolbox.setup_id
+        session.root_ctrl.matrix_world = ref_bone.matrix
+        ref_bone.btc.setup_id = session.root_ctrl.animtoolbox.setup_id
         context.view_layer.update()
     else:
         #get the object position
-        root_ctrl.matrix_world = self.root_object.matrix_world
+        session.root_ctrl.matrix_world = self.root_object.matrix_world
     
 def empty_root_prop(self, context):
     '''add or remove root ctrl for worldspace empties'''
-    global ctrls, root_ctrl
+    if not session.active:
+        return
     
     setup = 'EMPTY'
     btc = context.scene.btc
@@ -4673,32 +4733,33 @@ def empty_root_prop(self, context):
             else:
                 root = btc.root_object
                 
-        root_ctrl = add_empty(context, root, nameextension = '')
-        root_ctrl.empty_display_size *= 2
-        root_ctrl.animtoolbox.controlled = obj
-        root_ctrl.animtoolbox.root = True
-        register_ctrl(root_ctrl, obj)
+        session.root_ctrl = add_empty(context, root, nameextension = '')
+        session.root_ctrl.empty_display_size *= 2
+        session.root_ctrl.animtoolbox.controlled = obj
+        session.root_ctrl.animtoolbox.root = True
+        register_ctrl(session.root_ctrl, obj)
         
         if btc.root_bone:
-            root_ctrl.select_set(True)
+            session.root_ctrl.select_set(True)
             
-        setup_id = add_id(root_ctrl, setup)
-        setup_ids.add(setup_id)
-        root_ctrl.animtoolbox.setup_id = setup_id
+        setup_id = add_id(session.root_ctrl, setup)
+        session.setup_ids.add(setup_id)
+        session.root_ctrl.animtoolbox.setup_id = setup_id
         
         if root:
             if type(root) == bpy.types.PoseBone:
                 root.btc.setup_id = setup_id
                 root.btc.setup = setup
                 
-    elif root_ctrl:
-        remove_empty_item(context, root_ctrl)
-        root_ctrl = None
+    elif session.root_ctrl:
+        remove_empty_item(context, session.root_ctrl)
+        session.root_ctrl = None
 
 def target_empty_position(self, context):
-    global ctrls, child_ctrls, selected
+    if not session.active:
+        return
     
-    for ctrl, bone in zip(ctrls, selected):
+    for ctrl, bone in zip(session.ctrls, session.selected):
         
         matrix = get_bone_matrix(bone)   
         ctrl.matrix_world = matrix
@@ -4723,7 +4784,7 @@ def remove_empty_item(context, empty):
         btc.ctrl_items.remove(empty_index)
     bpy.data.objects.remove(empty)
     
-class BakeToEmpties(bpy.types.Operator, WorldSpaceProperties):
+class BakeToEmpties(SetupOperator, bpy.types.Operator, WorldSpaceProperties):
     """Copy and bake the animation to temporary controls"""
     bl_idname = "anim.bake_to_empties"
     bl_label = "Bake_To_Empties"
@@ -4793,7 +4854,7 @@ class BakeToEmpties(bpy.types.Operator, WorldSpaceProperties):
                     row = layout.row()
                     row.prop_search(btc, 'root_bone', context.scene.btc.root_object.pose, 'bones', text = '')
                     
-    def invoke(self, context, event):
+    def prepare(self, context):
         obj = context.object
         self.org_obj = obj
         if obj.type != 'ARMATURE':
@@ -4804,30 +4865,29 @@ class BakeToEmpties(bpy.types.Operator, WorldSpaceProperties):
             self.report({'ERROR'},'Selected object is already a control rig')
             return {'CANCELLED'}
         
-        global ctrls, selected, root_ctrl, setup_ids, child_ctrls
         
         context.scene.btc.ctrl_type = 'EMPTY'
-        selected = context.selected_pose_bones if obj.mode == 'POSE' else context.selected_objects
-        child_ctrls = []
+        session.selected = context.selected_pose_bones if obj.mode == 'POSE' else context.selected_objects
+        session.child_ctrls = []
         
         bake_layers_default(obj, context.scene)
         get_org_action(obj, self)
         
-        if not selected:
+        if not session.selected:
             return {'CANCELLED'}
         
-        if self.con_back and clean_bone_before_setup(context, selected):
-            self.con_back = False
+        if self.con_back and clean_bone_before_setup(context, session.selected):
+            self.suggest('con_back', False)
         
         if not context.active_object:
             #After cleaning the object is not active and set to object mode
             context.view_layer.objects.active = obj
             bpy.ops.object.mode_set(mode = 'OBJECT')
 
-        setup_ids = set()
+        session.setup_ids = set()
                 
-        ctrls, root_ctrl, setup_ids = add_control_empties(self, context, selected)
-        self.temp_col = find_temp_ctrl_collection(context.scene, ctrls)
+        session.ctrls, session.root_ctrl, session.setup_ids = add_control_empties(self, context, session.selected)
+        self.temp_col = find_temp_ctrl_collection(context.scene, session.ctrls)
         
         target_empty_position(self, context)
         empty_root_prop(self, context)
@@ -4835,42 +4895,35 @@ class BakeToEmpties(bpy.types.Operator, WorldSpaceProperties):
 
         # tempctrl_shape_type(self, context)
         
-        wm = context.window_manager
-        #launch the dialogue box
         if not self.org_action:
-            self.orientation = False
-            # return wm.invoke_props_dialog(self, width = 200)
+            self.suggest('orientation', False)
         
-        return wm.invoke_props_dialog(self, width = 200)
+        self.dialog_width = 200
+        return None
     
-    def execute(self, context):
+    def finish(self, context):
 
-        global ctrls, child_ctrls, selected, root_ctrl, rig, setup_ids
         
-        if self.con_back and clean_bone_before_setup(context, selected):
+        if self.con_back and clean_bone_before_setup(context, session.selected):
             #Clear setup is turned off, then cancelling this operator
             self.report({'ERROR'},'Selected bones are already connected to temp ctrls. Clear current ctrls before continuing')
             self.cancel(context)
             return {'CANCELLED'}
         
-        if 'ctrls' not in globals():
-            self.report({'INFO'},'Not available. Please update the Temp Ctrls from the addon panel')
-            return {'CANCELLED'}
-        
-        objs = {bone.id_data for bone in selected}
+        objs = {bone.id_data for bone in session.selected}
         hidden_objs = {obj for obj in context.view_layer.objects if obj and obj.hide_get()}
         included_collections = exclude_collections(self.temp_col, context, objs)
         setup = 'EMPTY' if self.ws_type == 'COPY' else 'TRACK_TO_EMPTY'
         con_type = 'COPY_TRANSFORMS'
         obj = self.org_obj
 
-        for ctrl, bone in zip(ctrls, selected):
+        for ctrl, bone in zip(session.ctrls, session.selected):
             if self.con_back:
                 bone.btc.setup_id = ctrl.animtoolbox.setup_id
                 bone.btc.setup = setup
-            if root_ctrl:
+            if session.root_ctrl:
                 matrix = ctrl.matrix_world.copy()
-                ctrl.parent = root_ctrl
+                ctrl.parent = session.root_ctrl
                 ctrl.matrix_world = matrix
             ctrl.select_set(True)
             
@@ -4878,9 +4931,9 @@ class BakeToEmpties(bpy.types.Operator, WorldSpaceProperties):
             ctrl.rotation_mode = bone.rotation_mode if self.rotation_mode == 'PRESERVE' else self.rotation_mode
         
         #constrain the root bone
-        if root_ctrl and context.scene.btc.root_bone:
+        if session.root_ctrl and context.scene.btc.root_bone:
                 root_ref = obj.pose.bones[context.scene.btc.root_bone]
-                root_contsraint = constraint_add(root_ctrl, root_ref)
+                root_contsraint = constraint_add(session.root_ctrl, root_ref)
                 #Assign the root setup to the original bone
                 root_ref.btc.setup = 'ROOT'
 
@@ -4889,22 +4942,22 @@ class BakeToEmpties(bpy.types.Operator, WorldSpaceProperties):
         obj.select_set(False)
 
         action = None
-        for ctrl in ctrls:
+        for ctrl in session.ctrls:
             action = create_anim_data_action(ctrl, self.org_obj, action)
         
         if action:
-            smartbake_to_ctrls(context, self, selected, ctrls, distance = True)
+            smartbake_to_ctrls(context, self, session.selected, session.ctrls, distance = True)
         
         include_collections(included_collections, hidden_objs, self.temp_col, objs)
 
         if not self.con_back:
-            del ctrls, selected, root_ctrl, setup_ids, child_ctrls
+            session.clear()
             return {'FINISHED'}
         
         #select which constraints are going to be added
         con_type = 'DAMPED_TRACK' if self.ws_type == 'TRACK' else 'COPY_TRANSFORMS'
         #for empty, emptychild, bone in zip(empties, child_empties, selected_bones):
-        for ctrl, bone in zip(ctrls, selected):
+        for ctrl, bone in zip(session.ctrls, session.selected):
             #assigning also the setup
             if self.ws_type == 'TRACK':
                 ctrl.animtoolbox.setup = bone.btc.setup = 'TRACK_TO_EMPTY'
@@ -4922,29 +4975,25 @@ class BakeToEmpties(bpy.types.Operator, WorldSpaceProperties):
                 add_enabled_driver(bone.id_data, bone.id_data, constraint)
         
         context.view_layer.objects.active = ctrl
-        del ctrls, selected, root_ctrl, setup_ids, child_ctrls
+        session.clear()
         return {'FINISHED'}
     
     def cancel(self, context):
-        global ctrls, selected, root_ctrl, setup_ids, child_ctrls
         
-        btc = context.scene.btc
-        controllers = [item.controller for item in btc.ctrl_items]
-        for ctrl in ctrls:
-            btc.ctrl_items.remove(controllers.index(ctrl))
-            bpy.data.objects.remove(ctrl)
-        if child_ctrls:
-            for child in child_ctrls:
-                bpy.data.objects.remove(child)
+        #the children first, removing an empty also takes it off the list of controllers
+        for child in session.child_ctrls or []:
+            remove_empty_item(context, child)
+        for ctrl in session.ctrls:
+            remove_empty_item(context, ctrl)
         
         #remove all the setup ids
-        remove_org_bone_id(self.org_obj.pose.bones, setup_ids)
+        remove_org_bone_id(self.org_obj.pose.bones, session.setup_ids)
         
-        if root_ctrl:
-            remove_empty_item(context, root_ctrl)
+        if session.root_ctrl:
+            remove_empty_item(context, session.root_ctrl)
             
         remove_collection()
-        del ctrls, selected, root_ctrl, setup_ids, child_ctrls
+        session.clear()
         return None
 
 def remove_org_bone_id(bones, setup_ids):
@@ -5106,32 +5155,30 @@ def find_pole_vector(base_bone, ik_tip, pole_bone):
 
 
 def pole_prop_edit(self, context):
-    global rig, ik_chains, child_names, ctrls
     btc = context.scene.btc
-    for chain in ik_chains:
+    for chain in session.ik_chains:
         #add pole target only for more then 2 bones
         if btc.pole_target:
-            add_pole_bone(self, context, rig, chain)
+            add_pole_bone(self, context, session.rig, chain)
         else:
-            add_bone_to_collection(rig, rig.data.edit_bones[chain.base_bone.name], col_name = 'IK Ctrls', visible = True)
+            add_bone_to_collection(session.rig, session.rig.data.edit_bones[chain.base_bone.name], col_name = 'IK Ctrls', visible = True)
             #remove the pole bone and switch to base bone
             if not hasattr(chain, 'pole_bone'):
                 continue
-            rig.data.edit_bones.remove(rig.data.edit_bones[chain.pole_bone_name])
+            session.rig.data.edit_bones.remove(session.rig.data.edit_bones[chain.pole_bone_name])
             #remove from ctrls and append base bone instead
-            if chain.pole_bone in ctrls:
-                ctrls.remove(chain.pole_bone)
-                ctrls.append(chain.base_bone)
+            if chain.pole_bone in session.ctrls:
+                session.ctrls.remove(chain.pole_bone)
+                session.ctrls.append(chain.base_bone)
             del chain.pole_bone, chain.pole_bone_name
             
         #Remove child ctrls    
         if btc.child:
-            child_names = remove_child_ctrls(rig, child_names)
+            session.child_names = remove_child_ctrls(session.rig, session.child_names)
                 
 def pole_prop_pose(self, context):
-    global ik_chains, ctrls, child_names
     btc = context.scene.btc
-    for chain in ik_chains:
+    for chain in session.ik_chains:
         if not btc.pole_target:
             chain.base_bone.btc.org = 'CTRL'
             
@@ -5143,12 +5190,13 @@ def pole_prop_pose(self, context):
                 chain.pole_bone_name
             continue
         
-        pole_posebone_update(chain, ctrls)
-        if chain.base_bone in ctrls:
-            ctrls.remove(chain.base_bone)
+        pole_posebone_update(chain, session.ctrls)
+        if chain.base_bone in session.ctrls:
+            session.ctrls.remove(chain.base_bone)
     
 def pole_prop(self, context):
-    global rig, ik_chains, ctrls, child_names
+    if not session.active or session.ik_chains is None:
+        return
     bpy.ops.object.mode_set(mode = 'EDIT')
     
     pole_prop_edit(self, context)
@@ -5168,7 +5216,7 @@ def pole_posebone_update(chain, ctrls):
     '''update pole bone properties in the pole prop and add ik prop'''
     if not hasattr(chain, 'pole_bone_name'):
         return
-    chain.pole_bone = rig.pose.bones[chain.pole_bone_name] 
+    chain.pole_bone = session.rig.pose.bones[chain.pole_bone_name] 
     add_bone_setup_id(chain.pole_bone , False, 'POLE', 'CTRL', setup_id = chain.setup_id, org_id = chain.ik_ctrl.btc.org_id)
     chain.pole_bone.matrix = find_pole_vector(chain.base_bone, chain.ik_tip, chain.pole_bone)
     # chain.pole_bone.scale = chain.ik_ctrl.scale
@@ -5220,31 +5268,31 @@ def add_pole_bone(self, context, rig, chain):
     add_bone_to_collection(rig, chain.pole_bone, col_name = 'IK Ctrls', visible = True)
 
 def pole_offset(self, context):
-    global ik_chains, ctrls, child_names
+    if not session.active or session.ik_chains is None:
+        return
 
-    for chain in ik_chains:
+    for chain in session.ik_chains:
         if not hasattr(chain, 'pole_bone_name'):
             continue
-        chain.pole_bone = rig.pose.bones[chain.pole_bone_name] 
+        chain.pole_bone = session.rig.pose.bones[chain.pole_bone_name] 
         chain.pole_bone.matrix = find_pole_vector(chain.base_bone, chain.ik_tip, chain.pole_bone)
         # chain.pole_bone.scale = chain.ik_ctrl.scale
 
 
 def add_ik_prop_edit(self, context):
-    global rig, ik_chains, ctrls, child_names, root_name
     btc = context.scene.btc
     root_ctrl = None
-    if root_name:
-        if root_name in rig.data.edit_bones:
-            root_ctrl = rig.data.edit_bones[root_name]
+    if session.root_name:
+        if session.root_name in session.rig.data.edit_bones:
+            root_ctrl = session.rig.data.edit_bones[session.root_name]
 
-    for chain in ik_chains:
+    for chain in session.ik_chains:
         if btc.add_ik_ctrl:
             #Add an extra ik ctrl bone to the tip of the chain
             chain.ik_tip = chain.ctrls[0]
             chain.ik_tip_name = chain.ik_tip.name
-            ik_tip_edit = rig.data.edit_bones[chain.ik_tip_name]
-            chain.ik_ctrl = rig.data.edit_bones.new(chain.org_bones[0].name + '_IK_Ctrl')
+            ik_tip_edit = session.rig.data.edit_bones[chain.ik_tip_name]
+            chain.ik_ctrl = session.rig.data.edit_bones.new(chain.org_bones[0].name + '_IK_Ctrl')
             chain.ik_ctrl.head = ik_tip_edit.tail
             chain.ik_ctrl.length = ik_tip_edit.length * 0.5
             chain.ik_ctrl.align_orientation(ik_tip_edit)
@@ -5254,36 +5302,36 @@ def add_ik_prop_edit(self, context):
         else:
             #remove the extra ik control
             if chain.ik_ctrl not in chain.ctrls:
-                ctrls.remove(chain.ik_ctrl)
-                rig.data.edit_bones.remove(rig.data.edit_bones[chain.ik_ctrl_name])
+                session.ctrls.remove(chain.ik_ctrl)
+                session.rig.data.edit_bones.remove(session.rig.data.edit_bones[chain.ik_ctrl_name])
                 chain.ik_ctrl = chain.ctrls[0]
                 chain.ik_tip = chain.ctrls[1] if len(chain.ctrls) > 1 else chain.ctrls[0]
-                ctrls.append(chain.ik_ctrl)
+                session.ctrls.append(chain.ik_ctrl)
                 chain.ik_ctrl_name = chain.ik_ctrl.name
                 chain.ik_tip_name = chain.ik_tip.name
                 
         #remove the pole bone
         if btc.pole_target and hasattr(chain, 'pole_bone_name'):
             #removing and adding the pole_target without calling the whole pole prop update
-            ctrls.remove(chain.pole_bone)
-            rig.data.edit_bones.remove(rig.data.edit_bones[chain.pole_bone_name])
-            add_pole_bone(self, context, rig, chain)
+            session.ctrls.remove(chain.pole_bone)
+            session.rig.data.edit_bones.remove(session.rig.data.edit_bones[chain.pole_bone_name])
+            add_pole_bone(self, context, session.rig, chain)
 
 def add_ik_prop_pose(self, context):
     btc = context.scene.btc
     
-    for chain in ik_chains:
+    for chain in session.ik_chains:
         if btc.add_ik_ctrl:
             #assign the ik ctrl to the ctrls
-            chain.ik_ctrl = rig.pose.bones[chain.ik_ctrl_name]
-            if chain.ik_ctrl not in ctrls:
-                ctrls.append(chain.ik_ctrl)
-            if chain.ik_tip in ctrls:
-                ctrls.remove(chain.ik_tip)
+            chain.ik_ctrl = session.rig.pose.bones[chain.ik_ctrl_name]
+            if chain.ik_ctrl not in session.ctrls:
+                session.ctrls.append(chain.ik_ctrl)
+            if chain.ik_tip in session.ctrls:
+                session.ctrls.remove(chain.ik_tip)
             add_bone_setup_id(chain.ik_ctrl, False, 'TEMPIK', 'CTRL', setup_id = chain.ik_tip.btc.setup_id, org_id = chain.ik_tip.btc.org_id)
             
-            rig.data.collections['IK Ctrls'].unassign(chain.ik_tip)
-            add_bone_to_collection(rig, chain.ik_tip)
+            session.rig.data.collections['IK Ctrls'].unassign(chain.ik_tip)
+            add_bone_to_collection(session.rig, chain.ik_tip)
             
             chain.ik_tip.btc.org = 'ORG'
             chain.ik_ctrl.btc.org = 'CTRL'
@@ -5297,13 +5345,14 @@ def add_ik_prop_pose(self, context):
         
         chain.ik_ctrl.color.palette = context.scene.btc.color_set
         if btc.pole_target and hasattr(chain, 'pole_bone_name'):
-            pole_posebone_update(chain, ctrls)
+            pole_posebone_update(chain, session.ctrls)
             
-        add_bone_to_collection(rig, chain.ik_ctrl, col_name = 'IK Ctrls', visible = True)
+        add_bone_to_collection(session.rig, chain.ik_ctrl, col_name = 'IK Ctrls', visible = True)
             
 def add_ik_prop(self, context):
     '''add an extra ik bone, normally for chains with only 2 bones selected'''
-    global rig, ik_chains, ctrls, child_names
+    if not session.active or session.ik_chains is None:
+        return
 
     bpy.ops.object.mode_set(mode = 'EDIT')
     
@@ -5311,7 +5360,7 @@ def add_ik_prop(self, context):
     
     #Remove child ctrls    
     if self.child:
-        child_names = remove_child_ctrls(rig, child_names)
+        session.child_names = remove_child_ctrls(session.rig, session.child_names)
                     
     bpy.ops.object.mode_set(mode = 'POSE')
     
@@ -5323,7 +5372,7 @@ def add_ik_prop(self, context):
     tempctrl_shape_type(context.scene.btc, context)
     # update_bone_color(context.scene.btc, self)
     
-class TempIK(bpy.types.Operator):
+class TempIK(SetupOperator, bpy.types.Operator):
     """Copy and bake the animation to temporary controls"""
     bl_idname = "anim.bake_to_temp_ik"
     bl_label = "Bake_To_Temp_IK"
@@ -5352,7 +5401,7 @@ class TempIK(bpy.types.Operator):
     def poll(cls, context):
         return len(context.selected_objects) and context.object.mode == 'POSE'
         
-    def invoke(self, context, event):
+    def prepare(self, context):
         # sec = time.time()
         obj = context.object
         
@@ -5364,34 +5413,32 @@ class TempIK(bpy.types.Operator):
             self.report({'ERROR'},'Selected object is already a control rig')
             return {'CANCELLED'}
         
-        global ik_chains, child_names, ctrls, root_name, rig, setup_ids, selected
         context.scene.btc.ctrl_type = 'BONE'
 
-        selected = context.selected_pose_bones if obj.mode == 'POSE' else []
-        if not selected:
+        session.selected = context.selected_pose_bones if obj.mode == 'POSE' else []
+        if not session.selected:
             return {'CANCELLED'}
         
-        if clean_bone_before_setup(context, selected):
+        if clean_bone_before_setup(context, session.selected):
             #Clear setup is turned off, then cancelling this operator
             self.report({'ERROR'},'Selected bones are already connected to temp ctrls. Clean the current ctrls before proceeding')
-            del selected
             return {'CANCELLED'}
 
         btc = context.scene.btc
         #if there are no display shapes then use the cube as the default
-        if not any([bone.custom_shape for bone in selected]):
+        if not any([bone.custom_shape for bone in session.selected]):
             # btc.shape_type = 'CUBE'
             btc['shape_type'] = 1
 
-        self.hierarchies = get_hierarchies(selected)
+        self.hierarchies = get_hierarchies(session.selected)
         #check if there is multiple hierarchies that are also longer then one bone
-        self.use_hierarchies = any(len(hierarchy) > 1 for hierarchy in self.hierarchies) and len(self.hierarchies) > 1 and len(selected) > 3
+        self.suggest('use_hierarchies', any(len(hierarchy) > 1 for hierarchy in self.hierarchies) and len(self.hierarchies) > 1 and len(session.selected) > 3)
         
         # If less then two bones add ik ctrl checked by default
         if self.use_hierarchies:
             add_ik_ctrl = any(len(hierarchy) < 3 for hierarchy in self.hierarchies)
         else:
-            add_ik_ctrl = len(selected) < 3
+            add_ik_ctrl = len(session.selected) < 3
             
         bake_layers_default(obj, context.scene)
         ########################
@@ -5401,36 +5448,36 @@ class TempIK(bpy.types.Operator):
         self.shape_type = btc.shape_type
         self.shape_size = btc.shape_size
   
-        root_name = None
+        session.root_name = None
         root_ctrl = None    
         #add separate hierachies within the selection or one entire hierarchy from the selection
-        hierarchies = self.hierarchies if self.use_hierarchies else [list(reversed(selected))]
+        hierarchies = self.hierarchies if self.use_hierarchies else [list(reversed(session.selected))]
         
-        ik_chains = []
-        rig, self.temp_col = add_ctrl_rig(selected)
+        session.ik_chains = []
+        session.rig, self.temp_col = add_ctrl_rig(session.selected)
         
         bpy.ops.object.mode_set(mode = 'EDIT')
   
         for hierarchy in hierarchies:
-            ctrls, child_ctrls = add_control_bones(self, hierarchy, rig, root_ctrl) #, orient_world = self.orientation
-            child_names = []
+            session.ctrls, child_ctrls = add_control_bones(self, hierarchy, session.rig, root_ctrl) #, orient_world = self.orientation
+            session.child_names = []
             # for ctrl in ctrls:
             #     add_bone_to_collection(rig, ctrl, col_name = 'ORG', visible = True)
-            chain = IK_Chain(hierarchy, ctrls, root_ctrl)
+            chain = IK_Chain(hierarchy, session.ctrls, root_ctrl)
             
             #if only one bone is selected in the chain then add an extra control automatically
             if len(hierarchy) == 1:
                 add_ik_ctrl = True
             
             #setup t tail to head in edit mode
-            for i, ctrl in enumerate(ctrls[:-1]):
-                ctrls[i+1].tail = ctrl.head
+            for i, ctrl in enumerate(session.ctrls[:-1]):
+                session.ctrls[i+1].tail = ctrl.head
             context.view_layer.update()
 
-            add_bone_to_collection(rig, chain.ik_tip)
-            add_bone_to_collection(rig, chain.ik_ctrl, col_name = 'IK Ctrls', visible = True)
+            add_bone_to_collection(session.rig, chain.ik_tip)
+            add_bone_to_collection(session.rig, chain.ik_ctrl, col_name = 'IK Ctrls', visible = True)
             
-            ik_chains.append(chain)
+            session.ik_chains.append(chain)
             
         btc['add_ik_ctrl'] = add_ik_ctrl
         if add_ik_ctrl:
@@ -5440,37 +5487,37 @@ class TempIK(bpy.types.Operator):
         
         #updating the ctrls (with either base bone or pole)before adding the children
         ctrl_names = []
-        for chain in ik_chains:
+        for chain in session.ik_chains:
             ctrl_names += [chain.ik_ctrl.name, chain.base_bone.name] if not btc.pole_target else [chain.ik_ctrl.name, chain.pole_bone.name]
         # ctrl_names = [ctrl.name for ctrl in ctrls]
         
         if btc.root:
-            root_name = root_update_edit()
+            session.root_name = root_update_edit()
         ####################################################################
         
         bpy.ops.object.mode_set(mode = 'POSE')
         
-        setup_ids = set()
+        session.setup_ids = set()
         
         if btc.root:
             root_update_pose(btc, context)
         
         #converting ctrls to posebones
-        ctrls = [rig.pose.bones[ctrlname] for ctrlname in ctrl_names]
+        session.ctrls = [session.rig.pose.bones[ctrlname] for ctrlname in ctrl_names]
         
-        for chain in ik_chains:
-            setup_id = add_id(rig, 'TEMPIK')
+        for chain in session.ik_chains:
+            setup_id = add_id(session.rig, 'TEMPIK')
             setup = 'TEMPIK'
             chain.setup_id = setup_id
             # Adding to the global setups ids
-            setup_ids.add(setup_id)
+            session.setup_ids.add(setup_id)
             
-            chain.bonenames_to_posebones(rig)
+            chain.bonenames_to_posebones(session.rig)
             
             context.view_layer.update()
             #setup the IDs and current frame matrix
             for ctrl, bone in zip(reversed(chain.ctrls), reversed(chain.org_bones)):
-                org_id = add_id(rig, 'NONE', setup_id)
+                org_id = add_id(session.rig, 'NONE', setup_id)
                 #Assign ID and setup to the ctrls
                 add_bone_setup_id(ctrl, False, setup, 'MCH', setup_id, org_id)
                 add_bone_setup_id(bone, False, 'NONE','NONE', setup_id, org_id)
@@ -5491,18 +5538,13 @@ class TempIK(bpy.types.Operator):
         if context.scene.btc.child:
             child_prop(context.scene.btc, context)
         
-        self.ik_chains = ik_chains
+        self.ik_chains = session.ik_chains
         tempctrl_shape_type(self, context)
-        wm = context.window_manager
-        # print('\nseconds\n', time.time() - sec)
-        return wm.invoke_props_dialog(self, width = 200)
+        self.dialog_width = 200
+        return None
 
-    def execute(self, context):
+    def finish(self, context):
         # sec = time.time()
-        global ik_chains, child_names, ctrls, root_name, rig, setup_ids, selected
-        if 'ctrls' not in globals():
-            self.report({'INFO'},'Not available. Please update the Temp Ctrls from the addon panel')
-            return {'CANCELLED'}
         btc = context.scene.btc
         controlled_objs = {item.controlled for item in context.scene.btc.ctrl_items if item.controlled}
         hidden_objs = {obj for obj in context.view_layer.objects if obj and obj.hide_get()}
@@ -5511,32 +5553,32 @@ class TempIK(bpy.types.Operator):
         bpy.ops.object.mode_set(mode = 'EDIT')
         
         #Add root control to all ctrls and parent bones
-        bones_to_root = ctrls + [chain.parent for chain in ik_chains if hasattr(chain, 'parent')]
-        root_ctrl = parent_ctrls_to_root(root_name, rig, bones_to_root) 
+        bones_to_root = session.ctrls + [chain.parent for chain in session.ik_chains if hasattr(chain, 'parent')]
+        root_ctrl = parent_ctrls_to_root(session.root_name, session.rig, bones_to_root) 
         
         child_names_to_orient = None
-        if child_names:
+        if session.child_names:
             #creating ctrl child relation dictionary  
-            ctrls_childs = {ctrl.name : childname for ctrl, childname in zip(ctrls, child_names)}
+            ctrls_childs = {ctrl.name : childname for ctrl, childname in zip(session.ctrls, session.child_names)}
             
             #Only the IK Ctrl gets the World orientation
             #Exclude base bone from orientation, pole bone is anyway always world orientation
-            child_names_to_orient = [ctrls_childs[chain.ik_ctrl.name] for chain in ik_chains]
+            child_names_to_orient = [ctrls_childs[chain.ik_ctrl.name] for chain in session.ik_chains]
         
         #update to world orientation if necessery
-        ctrls_to_orient = [chain.ik_ctrl for chain in ik_chains]
+        ctrls_to_orient = [chain.ik_ctrl for chain in session.ik_chains]
         ctrls_orientation(btc, ctrls_to_orient, child_names_to_orient)
         
         #Create the IK chain parenting
-        for chain in ik_chains:
+        for chain in session.ik_chains:
             
             if chain.org_bones[-1].parent:
-                chain_parent = add_ctrl_bone(rig, chain.org_bones[-1].parent, root_ctrl, nameextension = '')
+                chain_parent = add_ctrl_bone(session.rig, chain.org_bones[-1].parent, root_ctrl, nameextension = '')
                 chain.parent = chain_parent
                 chain.parent_name = chain.parent.name
                 #parent the base bone to the chain parent
-                rig.data.edit_bones[chain.base_bone_name].parent = chain.parent
-                add_bone_to_collection(rig, chain.parent)
+                session.rig.data.edit_bones[chain.base_bone_name].parent = chain.parent
+                add_bone_to_collection(session.rig, chain.parent)
             else:
                 chain.parent = None
             
@@ -5544,32 +5586,32 @@ class TempIK(bpy.types.Operator):
             chain.ref_org_names = []
             for ctrl, org in zip(chain.ctrls, chain.org_bones):
                 #Adding the reference bones that are aligned with org bones and parenting them to the ctrl bones of the IK
-                if child_names and ctrl.name in ctrls_childs:
-                    parent_org = rig.data.edit_bones[ctrls_childs[ctrl.name]]
+                if session.child_names and ctrl.name in ctrls_childs:
+                    parent_org = session.rig.data.edit_bones[ctrls_childs[ctrl.name]]
                 else:
-                    parent_org = rig.data.edit_bones[ctrl.name]
-                ref_org = add_ctrl_bone(rig, org, parent_org , 'ORG_', orient_world = False) #rig.data.edit_bones[ctrl.name]
-                add_bone_to_collection(rig, ref_org, col_name = 'ORG', visible = False)
+                    parent_org = session.rig.data.edit_bones[ctrl.name]
+                ref_org = add_ctrl_bone(session.rig, org, parent_org , 'ORG_', orient_world = False) #rig.data.edit_bones[ctrl.name]
+                add_bone_to_collection(session.rig, ref_org, col_name = 'ORG', visible = False)
                 chain.ref_org_names.append(ref_org.name)
 
             for i, ctrl in enumerate(chain.ctrls[:-1]):
                 #skip parenting for the first ik control bone
                 if ctrl == chain.base_bone and hasattr(chain, 'parent'):
-                    rig.data.edit_bones[ctrl.name].parent = rig.data.edit_bones[chain.ctrls[i+1].name]
+                    session.rig.data.edit_bones[ctrl.name].parent = session.rig.data.edit_bones[chain.ctrls[i+1].name]
                     continue
                 if ctrl == chain.ik_ctrl:
                     continue
                 #get the parent from the next bone but in edit bones
-                rig.data.edit_bones[ctrl.name].parent = rig.data.edit_bones[chain.ctrls[i+1].name]
+                session.rig.data.edit_bones[ctrl.name].parent = session.rig.data.edit_bones[chain.ctrls[i+1].name]
 
             #updating the polebone position with the offset
             if btc.pole_target and hasattr(chain, 'pole_bone_name'):
-                pole_bone = rig.data.edit_bones[chain.pole_bone_name]
-                base_bone = rig.data.edit_bones[chain.base_bone_name]
-                ik_tip = rig.data.edit_bones[chain.ik_tip_name]
+                pole_bone = session.rig.data.edit_bones[chain.pole_bone_name]
+                base_bone = session.rig.data.edit_bones[chain.base_bone_name]
+                ik_tip = session.rig.data.edit_bones[chain.ik_tip_name]
                 pole_bone.matrix = find_pole_vector(base_bone, ik_tip, pole_bone)
-                if child_names:
-                    pole_child = rig.data.edit_bones[ctrls_childs[pole_bone.name]]
+                if session.child_names:
+                    pole_child = session.rig.data.edit_bones[ctrls_childs[pole_bone.name]]
                     #somehow assigning the matrix here didnt work so I use head and tail
                     pole_length = pole_child.tail - pole_child.head
                     pole_child.head = pole_bone.head
@@ -5583,8 +5625,8 @@ class TempIK(bpy.types.Operator):
         bpy.ops.object.mode_set(mode = 'POSE')
         
         #Iterate over all the ctrl bones in pose mode
-        for chain in ik_chains:
-            chain.bonenames_to_posebones(rig)
+        for chain in session.ik_chains:
+            chain.bonenames_to_posebones(session.rig)
             chain.ctrls_to_bake = [chain.ik_ctrl, chain.base_bone] if not btc.pole_target else [chain.ik_ctrl, chain.pole_bone, chain.base_bone]
 
             setup_id = chain.ik_ctrl.btc.setup_id
@@ -5593,12 +5635,12 @@ class TempIK(bpy.types.Operator):
             #assigning the bone setup
             if chain.parent:
                 org_obj = chain.ik_ctrl.id_data
-                org_id = add_id(rig, 'NONE', setup_id)
+                org_id = add_id(session.rig, 'NONE', setup_id)
                 add_bone_setup_id(chain.parent, False, 'TEMPIK', 'MCH', setup_id, org_id)
                 chain.parent.matrix = org_obj.matrix_world @ chain.org_bones[-1].parent.matrix
             
-            if child_names:
-                chain.assign_child_ctrls(rig, ctrls_childs)
+            if session.child_names:
+                chain.assign_child_ctrls(session.rig, ctrls_childs)
             
             #constrain all the ctrls to the original bones
             for ctrl, ref_org, bone in zip(reversed(chain.ctrls), reversed(chain.ref_orgs), reversed(chain.org_bones)):
@@ -5642,12 +5684,12 @@ class TempIK(bpy.types.Operator):
                 constraint_ctrl_to_bone(chain.parent, chain.org_bones[-1].parent, 'HEAD', con_type, constraints)
 
         root_to_bake = False
-        if root_name:
-            root_ctrl = rig.pose.bones[root_name]
+        if session.root_name:
+            root_ctrl = session.rig.pose.bones[session.root_name]
             #if the root is constrained then add it to the bake
-            root_to_bake = constrain_root(context, rig, self.org_obj, root_ctrl)
+            root_to_bake = constrain_root(context, session.rig, self.org_obj, root_ctrl)
 
-        action = create_anim_data_action(rig, self.org_obj)
+        action = create_anim_data_action(session.rig, self.org_obj)
         
         if root_to_bake:
             org_root = btc.root_object.pose.bones[btc.root_bone]
@@ -5655,23 +5697,23 @@ class TempIK(bpy.types.Operator):
                 smartbake_to_ctrls(context, self, [org_root], [root_ctrl])
             constraints_clear([root_ctrl])
 
-        for chain in ik_chains:
+        for chain in session.ik_chains:
             if action is not None:
-                smartbake_to_ik(context, selected, chain, self.smartbake)
+                smartbake_to_ik(context, session.selected, chain, self.smartbake)
             #remove the constraints from the temp ctrls
             constraints_clear(set(chain.ctrls_to_bake + chain.ctrls))
 
-        custom_range_switch(context.scene, action, rig)
+        custom_range_switch(context.scene, action, session.rig)
 
         # constraining the original bones to the temp ik control bones
-        for chain in ik_chains:
+        for chain in session.ik_chains:
             #add the ik constraint to the ctrls
             ik_con = constraint_add(chain.ik_tip, chain.ik_ctrl if not btc.child else chain.ik_child_ctrl, 'IK')
 
             ik_con.chain_count = chain.length(btc.add_ik_ctrl)
             #setup the ik constraint
             if btc.pole_target and len(chain.ctrls) > 1:
-                ik_con.pole_target = rig
+                ik_con.pole_target = session.rig
                 ik_con.pole_subtarget = chain.pole_bone_name if not btc.child else chain.pole_child_ctrl_name
                 if chain.pole_angle:
                     ik_con.pole_angle = chain.pole_angle
@@ -5687,17 +5729,17 @@ class TempIK(bpy.types.Operator):
                     ref_org.matrix = bone.id_data.matrix_world @ bone.matrix.copy()
 
             if self.bake_org:
-                smartbake_to_ctrls(context, self, chain.org_bones, chain.ref_orgs, rig)
+                smartbake_to_ctrls(context, self, chain.org_bones, chain.ref_orgs, session.rig)
                 constraints_clear(chain.ref_orgs)
 
             #add the transform constraints and driver to the original bones to match the temp ik
             for bone, ref_org in zip(chain.org_bones, chain.ref_orgs):
                 constraint = constraint_add(bone, ref_org, con_type)
-                add_enabled_driver(bone.id_data, rig, constraint)
+                add_enabled_driver(bone.id_data, session.rig, constraint)
 
         include_collections(included_collections, hidden_objs, self.temp_col, controlled_objs)
 
-        del ik_chains, child_names, ctrls, root_name, rig, setup_ids, selected
+        session.clear()
         # print('\nseconds\n', time.time() - sec)
         return {'FINISHED'}
     
@@ -5756,8 +5798,7 @@ class TempIK(bpy.types.Operator):
     def cancel(self, context):
         cancel_tempctrls(context)
         
-        global ik_chains, child_names, ctrls, root_name, rig, setup_ids, selected
-        del ik_chains, child_names, ctrls, root_name, rig, setup_ids, selected
+        session.clear()
         return None
             
 def get_org_action(obj, self):
@@ -5790,7 +5831,7 @@ def add_twist_helpers(self, selected, root_name):
     #Making sure there is no double parent
     mch_parents = dict()
     #Get the root in case there is no parent
-    edit_root = None if not root_name else rig.data.edit_bones[root_name]
+    edit_root = None if not root_name else session.rig.data.edit_bones[root_name]
     #In case there is no parent add the root
     mch_parent = edit_root
 
@@ -5799,13 +5840,13 @@ def add_twist_helpers(self, selected, root_name):
             if bone.parent in mch_parents:
                 mch_parent = mch_parents[bone.parent]
             else:
-                mch_parent = add_ctrl_bone(rig, bone.parent, edit_root, 'MCH_', orient_world = False)
+                mch_parent = add_ctrl_bone(session.rig, bone.parent, edit_root, 'MCH_', orient_world = False)
                 mch_parents.update({bone.parent : mch_parent})
 
-            add_bone_to_collection(rig, mch_parent, col_name = 'MCH', visible = False)
+            add_bone_to_collection(session.rig, mch_parent, col_name = 'MCH', visible = False)
 
-        mch_bone = add_ctrl_bone(rig, bone, mch_parent, 'ORG_ROT_', orient_world = False)
-        add_bone_to_collection(rig, mch_bone, col_name = 'MCH', visible = False)
+        mch_bone = add_ctrl_bone(session.rig, bone, mch_parent, 'ORG_ROT_', orient_world = False)
+        add_bone_to_collection(session.rig, mch_bone, col_name = 'MCH', visible = False)
         mch_bones.append(mch_bone)
 
     return [bone.name for bone in mch_bones]
