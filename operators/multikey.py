@@ -18,66 +18,10 @@
 # ***** END GPL LICENCE BLOCK *****
         
 import bpy
-import operator
 import random
-import numpy as np
-from mathutils import Quaternion
 from . import anim_tools
 from ..core import animdata
-
-def attr_default(obj, fcu_key):
-    #check if the fcurve source belongs to a bone or obj
-    if  fcu_key[0][:10] == 'pose.bones':
-        transform = fcu_key[0].split('.')[-1]
-        attr = fcu_key[0].split('"')[-2]
-        bone = fcu_key[0].split('"')[1]
-        
-        if bone in obj.pose.bones:
-            source = obj.pose.bones[bone]
-        #if the bone not found still calculate the default based on the path
-        elif '.rotation_quaternion' in fcu_key[0]:
-            return [1.0, 0.0, 0.0, 0.0]
-        elif '.scale' in fcu_key[0]:
-            return [1.0, 1.0, 1.0]
-        else:
-            return [0]
-        
-    #in case of shapekey animation        
-    elif fcu_key[0][:10] == 'key_blocks':
-        attr = fcu_key[0].split('"')[1]
-        if attr not in obj.data.shape_keys.key_blocks:
-            return [0]
-        shapekey = obj.data.shape_keys.key_blocks[attr]
-        return [0] if shapekey.slider_min <= 0 else shapekey.slider_min
-    #in case of transforms in object mode
-    else:# fcu_key[0] in transform_types:
-        source = obj
-        transform = fcu_key[0]
-        
-    #check when it's transform property of Blender
-    if transform in source.bl_rna.properties.keys():
-        if hasattr(source.bl_rna.properties[transform], 'default_array'):
-            if len(source.bl_rna.properties[transform].default_array) > fcu_key[1]:
-                attrvalue = source.bl_rna.properties[transform].default_array
-                return attrvalue
-
-    #in case of property on object
-    elif len(fcu_key[0].split('"')) > 1:
-        if fcu_key[0].split('"')[1] in obj.keys():
-            attr = fcu_key[0].split('"')[1]
-
-    if 'attr' not in locals():
-        return [0]
-      
-    #since blender 3 access to custom property settings changed
-    if attr in source:
-        if not isinstance(source[attr], float) and not isinstance(source[attr], int):
-            return [0]
-        id_attr = source.id_properties_ui(attr).as_dict()
-        attrvalue = id_attr['default']
-        return [attrvalue]
-    
-    return [0]
+from ..core import library
 
 def store_handles(key):
     #storing the distance between the handles bezier to the key value
@@ -125,20 +69,6 @@ def add_value(key, value):
         key.co[1] += value
         apply_handles(key, handle_r, handle_l)
                 
-#calculate the difference between current value and the fcurve value                
-def add_diff(fcurves, path, current_value, eval_array): 
-    array_value = current_value - eval_array
-    if not any(array_value):
-        return
-
-    for i, value in enumerate(array_value):
-        fcu = fcurves.find(path, index = i)
-        if fcu is None or anim_tools.filter_properties(bpy.context.scene.animtoolbox, fcu):
-            continue
-        for key in fcu.keyframe_points:
-            add_value(key, value)
-        fcu.update()
-        
 class ScaleValuesOp(bpy.types.Operator):
     """Modal operator used while scale value is running before release"""
     bl_idname = "animtoolbox.multikey_scale_value"
@@ -159,8 +89,8 @@ class ScaleValuesOp(bpy.types.Operator):
         #the average value for each fcurve
         self.keyframes_avg_value = dict()
         
-        for obj in context.selected_objects:
-            if obj.animation_data.action is None:
+        for obj in library.changeable(context.selected_objects):
+            if animdata.assigned_action(obj) is None:
                 continue
             fcurves = animdata.assigned_fcurves(obj)
             for fcu in fcurves:
@@ -237,7 +167,7 @@ def scale_value(self, context):
         return
     obj = context.object
     
-    if obj is None:
+    if obj is None or obj.animation_data is None or not library.can_change(obj):
         self['scale'] = 1
         return
     action = obj.animation_data.action
@@ -254,8 +184,8 @@ def scale_value(self, context):
     
 def random_value(self, context):
     
-    for obj in context.selected_objects:
-        if obj.animation_data.action is None:
+    for obj in library.changeable(context.selected_objects):
+        if animdata.assigned_action(obj) is None:
             continue
         fcurves = animdata.assigned_fcurves(obj)
         for fcu in fcurves:
@@ -279,188 +209,68 @@ def random_value(self, context):
     self['randomness'] = 0.1
 
                                 
-def evaluate_combine(data_path, added_array, eval_array, array_default, influence):
-    
-    if 'scale' in data_path:
-        eval_array = eval_array * (added_array / array_default) ** influence
-    elif 'rotation_quaternion' in data_path:
-        #multiply first the influence with the w separatly
-        added_array[0] = added_array[0] + (1- added_array[0])*(1 - influence)
-        added_array[1:] *= influence 
-        eval_array = np.array(Quaternion(eval_array) @ Quaternion(added_array))# ** influence
-    #if it's a custom property
-    elif 'rotation_euler' not in data_path and 'location' not in data_path:
-        eval_array = eval_array + (added_array - array_default) * influence
-        
-    return eval_array
-
-def evaluate_array(fcurves, fcu_path, frame, array_default = [0, 0, 0]):
-    '''Create an array from all the indexes'''
-    
-    array_len = len(array_default)
-    
-    #assigning the default array in case 
-    fcu_array = array_default.copy()
-    #get the missing arrays in case quaternion is not complete
-    for i in range(array_len):
-        fcu = fcurves.find(fcu_path, index = i)
-        if fcu is None:
-            continue
-        fcu_array[i] = fcu.evaluate(frame)
-
-    if (fcu_array == array_default).all():
-        return None
-    return np.array(fcu_array)
-    
-def evaluate_layers(context, obj, anim_data, fcu, array_default):
-    '''Calculate the evaluation of all the layers when using the nla'''
-    
-    if not hasattr(anim_data, 'nla_tracks') or not anim_data.use_nla:
-        return None
-    nla_tracks = anim_data.nla_tracks
-    if not len(nla_tracks):
-        return None
-    frame = context.scene.frame_current
-    blend_types = {'ADD' : operator.add, 'SUBTRACT' : operator.sub, 'MULTIPLY' : operator.mul}
-    fcu_path = fcu.data_path
-    
-    eval_array = array_default.copy()
-
-    for track in nla_tracks:
-        if track.mute:
-            continue
-        if not len(track.strips):
-            continue
-        for strip in track.strips: 
-            if not strip.frame_start < frame < strip.frame_end:
-                continue
-            action = strip.action
-            if action is None:
-                continue
-            blend_type = strip.blend_type 
-            
-            #get the influence value either from the attribute or the fcurve. function coming from bake
-            influence = strip.influence
-            if len(strip.fcurves):
-                if not strip.fcurves[0].mute and len(strip.fcurves[0].keyframe_points):
-                    influence = strip.fcurves[0].evaluate(frame)
-            
-            #evaluate the frame according to the strip settings
-            frame_eval = frame
-            #change the frame if the strip is on hold    
-            if frame < strip.frame_start:
-                if strip.extrapolation == 'HOLD':
-                    frame_eval = strip.frame_start
-            elif frame >= strip.frame_end:
-                if strip.extrapolation == 'HOLD' or strip.extrapolation == 'HOLD_FORWARD':
-                    frame_eval = strip.frame_end
-                    
-            last_frame = strip.frame_start + (strip.frame_end - strip.frame_start) / strip.repeat
-            
-            if strip.repeat > 1 and (frame) >= last_frame:
-                action_range = (strip.action_frame_end * strip.scale - strip.action_frame_start * strip.scale)
-                frame_eval = (((frame_eval - strip.frame_start) % (action_range)) + strip.frame_start)
-                        
-            if strip.use_reverse:
-                frame_eval = last_frame - (frame_eval - strip.frame_start)
-            offset = (strip.frame_start * 1/strip.scale - strip.action_frame_start) * strip.scale
-            frame_eval = strip.frame_start * 1/strip.scale + (frame_eval - strip.frame_start) * 1/strip.scale - offset * 1/strip.scale
-            fcurves = animdata.fcurves_of(obj, action)
-            eval_array = evaluate_blend_type(fcurves, eval_array, fcu_path, frame_eval, influence, array_default, blend_type, blend_types)
-
-    #Adding an extra layer from the action outside and on top of the nla
-    tweak_mode = anim_data.use_tweak_mode
-    if tweak_mode:
-        anim_data.use_tweak_mode = False
-    
-    action = anim_data.action
-    if action:
-        influence = anim_data.action_influence
-        blend_type = anim_data.action_blend_type
-        
-        fcurves = animdata.fcurves_of(obj, action)
-        eval_array = evaluate_blend_type(fcurves, eval_array, fcu_path, frame, influence, array_default, blend_type, blend_types)
-    anim_data.use_tweak_mode = tweak_mode
-
-    return eval_array
-
-
-def evaluate_blend_type(fcurves, eval_array, fcu_path, frame, influence,
-                         array_default, blend_type, blend_types):
-    '''Calculate the value based on the blend type'''
-
-    fcu_array = evaluate_array(fcurves, fcu_path, frame, array_default)
-    if fcu_array is None:
-        return eval_array
-        ###EVALUATION###
-    if blend_type =='COMBINE':
-        if 'location' in fcu_path or 'rotation_euler' in fcu_path:
-            blend_type = 'ADD'
-    if blend_type =='REPLACE':
-        eval_array = eval_array * (1 - influence) + fcu_array * influence
-    elif blend_type =='COMBINE':
-        eval_array = evaluate_combine(fcu_path, fcu_array, eval_array, array_default, influence)
-    else:
-        eval_array = blend_types[blend_type](eval_array, fcu_array * influence)
-
-    return eval_array
-
 def evaluate_value(self, context):
+    '''Add what the pose differs from the animation on the current frame to every selected key'''
     ui = context.window_manager.atb_ui
-    for obj in context.selected_objects:
+    frame = context.scene.frame_current
+    transformations = ["rotation_quaternion","rotation_euler", "location", "scale"]
+    for obj in library.changeable(context.selected_objects):
         
         #objects without animation are skipped, the rest of the selection is still edited
-        anim_data = obj.animation_data
-        if anim_data is None:
-            continue
-        if anim_data.action is None:
+        action = animdata.assigned_action(obj)
+        if action is None:
             continue
         
-        action = obj.animation_data.action
-        fcu_paths = []
-        transformations = ["rotation_quaternion","rotation_euler", "location", "scale"]
         if obj.mode == 'POSE': 
             bonelist = context.selected_pose_bones if ui.multikey.selectedbones else obj.pose.bones
+            bones = {bone.path_from_id() : bone for bone in bonelist if bone.id_data == obj}
         
-        fcurves = animdata.fcurves_of(obj, action)
-        for fcu in fcurves:
-            if fcu in fcu_paths:
-                continue
-            current_value = None
+        #Each property once, with the F-curves of its indices
+        properties = dict()
+        for fcu in animdata.fcurves_of(obj, action):
             if anim_tools.filter_properties(context.scene.animtoolbox, fcu):
                 continue
-            if obj.mode == 'POSE':   
-                if selected_bones_filter(obj, fcu.data_path):
+            if obj.mode == 'POSE' and selected_bones_filter(obj, fcu.data_path):
+                continue
+            properties.setdefault(fcu.data_path, []).append(fcu)
+
+        #The keys of a strip that is edited in tweak mode are stored on other frames than they are played on
+        stored_at = animdata.time_map(obj, action).to_keys(frame)
+        layered = animdata.keys_are_blended(obj)
+
+        for data_path, curves in properties.items():
+            if obj.mode == 'POSE':
+                bone_path, _, transform = data_path.rpartition('.')
+                source = bones.get(bone_path)
+                if source is None or transform not in transformations:
                     continue
-
-                for bone in bonelist:
-                    #find the fcurve of the bone
-                    if fcu.data_path.rfind(bone.name) != 12 or fcu.data_path[12 + len(bone.name)] != '"': 
-                        continue
-                    path_split = fcu.data_path.split('"].')
-
-                    if len(path_split) <= 1:
-                        continue
-                    else:
-                        transform = fcu.data_path.split('"].')[1]
-                    if transform not in transformations:
-                        continue
-                    current_value = getattr(obj.pose.bones[bone.name], transform)
+            elif data_path.startswith('pose.bones'):
+                #the bones are edited in pose mode
+                continue
             else:
-                transform = fcu.data_path
-                current_value = getattr(obj, transform)
-            #In case it was completly filtered out and not current value available
-            if not current_value:
+                source, transform = obj, data_path
+            try:
+                current_value = source.path_resolve(transform)
+            except ValueError:
                 continue
 
-            array_default = np.array(attr_default(obj, (fcu.data_path, fcu.array_index)))
-            eval_array = evaluate_layers(context, obj, anim_data, fcu, array_default)
-            if eval_array is None:
-                fcurves = animdata.fcurves_of(obj, action)
-                eval_array = evaluate_array(fcurves, fcu.data_path, context.scene.frame_current, array_default)
-            
-            #calculate the difference between current value and the fcurve value 
-            add_diff(fcurves, fcu.data_path, np.array(current_value), eval_array)
+            if layered:
+                #With strips in the NLA a key is not the value of the property. Blender converts the pose
+                values = anim_tools.keyed_values(source, transform, curves, frame)
+            elif not hasattr(current_value, '__len__'):
+                values = {fcu : current_value for fcu in curves}
+            else:
+                values = {fcu : current_value[fcu.array_index] for fcu in curves if fcu.array_index < len(current_value)}
+
+            for fcu, value in values.items():
+                if isinstance(value, str):
+                    continue
+                difference = value - fcu.evaluate(stored_at)
+                if not difference:
+                    continue
+                for key in fcu.keyframe_points:
+                    add_value(key, difference)
+                fcu.update()
                             
 class MULTIKEY_OT_Multikey(bpy.types.Operator):
     """Edit all selected keyframes"""
@@ -471,7 +281,8 @@ class MULTIKEY_OT_Multikey(bpy.types.Operator):
     @classmethod
     def poll(cls, context):
         obj = context.active_object
-        return obj is not None and obj.animation_data is not None and not context.scene.tool_settings.use_keyframe_insert_auto
+        return (obj is not None and obj.animation_data is not None and not context.scene.tool_settings.use_keyframe_insert_auto
+                and library.poll(cls, context))
       
     def execute(self, context):
         evaluate_value(self, context)
