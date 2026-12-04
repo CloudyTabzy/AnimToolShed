@@ -22,6 +22,7 @@
 import bpy
 from mathutils import Matrix
 import mathutils
+from ...core import quiet
 from .state import session
 from .registry import add_bone_setup_id, add_id
 from .constraints import (
@@ -99,6 +100,7 @@ def pole_prop_pose(self, context):
         if chain.base_bone in session.ctrls:
             session.ctrls.remove(chain.base_bone)
 
+@quiet.update_callback
 def pole_prop(self, context):
     if not session.active or session.ik_chains is None:
         return
@@ -153,7 +155,7 @@ def add_pole_bone(self, context, rig, chain):
         self.report({'ERROR'}, "Can't add Pole Ctrl because of a flat IK chain")
         chain.pole_bone = None
         add_bone_to_collection(rig, chain.base_bone, col_name = 'IK Ctrls', visible = True)
-        btc['pole_target'] = False
+        quiet.write(btc, 'pole_target', False)
         return
     
     pole_bone_name = chain.org_bones[-2].name + '_Pole' if len(chain.org_bones) > 1 else chain.org_bones[0].name + '_Pole'
@@ -253,6 +255,7 @@ def add_ik_prop_pose(self, context):
             
         add_bone_to_collection(session.rig, chain.ik_ctrl, col_name = 'IK Ctrls', visible = True)
 
+@quiet.update_callback
 def add_ik_prop(self, context):
     '''add an extra ik bone, normally for chains with only 2 bones selected'''
     if not session.active or session.ik_chains is None:
@@ -331,8 +334,7 @@ class TempIK(SetupOperator, bpy.types.Operator):
         btc = context.scene.btc
         #if there are no display shapes then use the cube as the default
         if not any([bone.custom_shape for bone in session.selected]):
-            # btc.shape_type = 'CUBE'
-            btc['shape_type'] = 1
+            quiet.write(btc, 'shape_type', 'CUBE')
 
         self.hierarchies = get_hierarchies(session.selected)
         #check if there is multiple hierarchies that are also longer then one bone
@@ -383,7 +385,7 @@ class TempIK(SetupOperator, bpy.types.Operator):
             
             session.ik_chains.append(chain)
             
-        btc['add_ik_ctrl'] = add_ik_ctrl
+        quiet.write(btc, 'add_ik_ctrl', add_ik_ctrl)
         if add_ik_ctrl:
             add_ik_prop_edit(self, context)
             

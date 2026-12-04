@@ -22,6 +22,7 @@
 import bpy
 import mathutils
 import numpy as np
+from ...core import quiet
 from .state import session
 from .registry import get_bone_ids, get_controllers_controlled
 from .constraints import constraint_add
@@ -157,6 +158,7 @@ def tempctrl_shapesize(self, context):
             #if it's a child then make it smaller
             if ctrl.animtoolbox.child : ctrl.empty_display_size *= 0.5
 
+@quiet.update_callback
 def tempctrl_shape_type(self, context):
     '''change the display type of the ctrl bone'''
     scene = context.scene

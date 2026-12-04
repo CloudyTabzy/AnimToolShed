@@ -21,6 +21,7 @@
 
 import bpy
 from .. import anim_tools
+from ...core import quiet
 from .state import deserialize_dict, flags
 from .velocity import calculate_velocities
 from .watch import (
@@ -56,6 +57,7 @@ class GoToKeyframe(bpy.types.Operator):
 
         return {'FINISHED'}
 
+@quiet.update_callback
 def update_prop_callback(self, context):
     if self.vis_type == 'VELOCITY':
         if self.clamp_min > self.clamp_max:
@@ -77,31 +79,34 @@ def check_velocity_update(self, context):
 def default_colors(self, context):
     if self.vis_type != 'VELOCITY':
         if (self.color_after.r, self.color_after.g, self.color_after.b) == (0.0, 0.0, 1.0):
-            self['color_after'] = (0.0, 1.0, 0.0)
+            quiet.write(self, 'color_after', (0.0, 1.0, 0.0))
 
         self.update = True  
     else:
         flags.velocity_update = True
         if (self.color_after.r, self.color_after.g, self.color_after.b) == (0.0, 1.0, 0.0):
-            self['color_after'] = (0.0, 0.0, 1.0)
+            quiet.write(self, 'color_after', (0.0, 0.0, 1.0))
 
+@quiet.update_callback
 def disbale_non_select_circle(self, context):
     if self.smooth:
-        self['smooth'] = False
+        quiet.write(self, 'smooth', False)
     if self.prop_edit:
-        self['prop_edit'] = False
+        quiet.write(self, 'prop_edit', False)
 
+@quiet.update_callback
 def disbale_non_prop_edit(self, context):
     if self.smooth:
-        self['smooth'] = False
+        quiet.write(self, 'smooth', False)
     if self.select_circle:
-        self['select_circle'] = False
+        quiet.write(self, 'select_circle', False)
 
+@quiet.update_callback
 def disbale_non_smooth(self, context):
     if self.prop_edit:
-        self['prop_edit'] = False
+        quiet.write(self, 'prop_edit', False)
     if self.select_circle:
-        self['select_circle'] = False
+        quiet.write(self, 'select_circle', False)
 
 class EditableMotionPathSettings(bpy.types.PropertyGroup):
     '''All the settings for Editable motion path'''

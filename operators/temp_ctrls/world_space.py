@@ -20,6 +20,7 @@
 """World Space Ctrls: one controller bone for every selected bone."""
 
 import bpy
+from ...core import quiet
 from ...core import selection
 from .state import session
 from .constraints import constraint_add, constraint_org_to_ctrl
@@ -111,8 +112,7 @@ class WorldSpaceCtrls(SetupOperator, bpy.types.Operator, WorldSpaceProperties):
         session.setup_ids = set()
         #if there are no display shapes then use the cube as the default
         if not any([bone.custom_shape for bone in session.selected]):
-            # scene.btc.shape_type = 'CUBE'
-            scene.btc['shape_type'] = 1
+            quiet.write(scene.btc, 'shape_type', 'CUBE')
         
         session.root_name = None
         self.message = None

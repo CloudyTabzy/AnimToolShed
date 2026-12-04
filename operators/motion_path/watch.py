@@ -22,6 +22,7 @@
 import bpy
 import numpy as np
 import copy
+from ...core import quiet
 from .state import flags, serialize_dict
 from .channels import (
     add_frame_offset, get_current_bones_keys, get_frame_range, get_layer_properties, turn_nfr_on,
@@ -126,6 +127,7 @@ def update_frame_range_type(self, context):
     else:
         flags.frame_range_update = True
 
+@quiet.update_callback
 def update_manual_frame_range(self, context):
 
     if self.frame_start > self.frame_end:
@@ -136,8 +138,8 @@ def update_manual_frame_range(self, context):
     # In the first time it's activated frame end has value of 0 and it will get the scene frame range
     scene = context.scene
     if not self.frame_end:
-        self['frame_start'] = scene.frame_start if not scene.use_preview_range else scene.frame_preview_start
-        self['frame_end'] = scene.frame_end if not scene.use_preview_range else scene.frame_preview_end
+        quiet.write(self, 'frame_start', scene.frame_start if not scene.use_preview_range else scene.frame_preview_start)
+        quiet.write(self, 'frame_end', scene.frame_end if not scene.use_preview_range else scene.frame_preview_end)
     
     flags.frame_range_update = True
 

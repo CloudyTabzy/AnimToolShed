@@ -65,6 +65,7 @@ animtoolbox/
     core/                  helpers without a user interface
         animdata.py            actions, slots and their F-curves, NLA time
         library.py             linked data that must not be changed
+        quiet.py               setting a property without its update callback
         selection.py           selection order
         idprops.py             reading values back from custom properties
     operators/             the tools, one module or package for each feature area

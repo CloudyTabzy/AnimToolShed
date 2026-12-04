@@ -25,6 +25,7 @@ import math
 import mathutils
 from ...core import animdata
 from ...core import library
+from ...core import quiet
 from .state import session
 from .registry import (
     add_bone_setup_id, add_id, get_controllers_controlled, register_ctrl, remove_empty_item,
@@ -284,7 +285,7 @@ def root_update_edit():
 
 def root_update_pose(self, context):
     if reset_root_bone_ref(self):
-        self['root_bone'] = ''
+        quiet.write(self, 'root_bone', '')
         
     if session.root_name not in session.rig.pose.bones:
         return
@@ -319,6 +320,7 @@ def root_update_pose(self, context):
         #get the object position
         root_ctrl.matrix = obj.matrix_world
 
+@quiet.update_callback
 def root_update(self, context):
     '''checks if the previous selected bone is included in the current selected object'''
     if not session.active:

@@ -21,6 +21,7 @@
 
 import bpy
 from .. import anim_tools
+from ...core import quiet
 from ...core import selection
 from .state import session
 from .registry import add_id
@@ -109,8 +110,8 @@ class TempFK(SetupOperator, bpy.types.Operator):
 
         #if there are no display shapes then use the cube as the default
         if not any([bone.custom_shape for bone in session.selected]):
-            # context.scene.btc.shape_type = 'CUBE' <--- is running tempctrl_shape_type too early
-            context.scene.btc['shape_type'] = 1
+            #without running tempctrl_shape_type, it is too early for it
+            quiet.write(context.scene.btc, 'shape_type', 'CUBE')
             
         wm = context.window_manager
         

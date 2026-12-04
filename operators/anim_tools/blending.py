@@ -24,6 +24,7 @@ import numpy as np
 from mathutils import Matrix
 from ...core import animdata
 from ...core import library
+from ...core import quiet
 from .common import find_bone_in_datapath, redraw_areas
 from .filters import filter_matrix_properties
 from .matrices import reverse_childof_constraint
@@ -49,17 +50,18 @@ def set_inbetween_matrix(self, source, matrix, matrix_other):
     
     return matrix
 
+@quiet.update_callback
 def add_inbetween_worldmatrix(self, context):
     '''Adding a Breakdown keyframe that works also in Layers'''
     obj = context.object
     if context.window_manager.atb_ui.is_dragging:
         return
     if obj is None or obj.animation_data is None or not library.can_change(obj):
-        self['inbetween_worldmatrix'] = 0.0 
+        quiet.write(self, 'inbetween_worldmatrix', 0.0)
         return
     action = obj.animation_data.action
     if action is None:
-        self['inbetween_worldmatrix'] = 0.0 
+        quiet.write(self, 'inbetween_worldmatrix', 0.0)
         return
     # frame = round(context.scene.frame_current, 2)
     
@@ -68,7 +70,7 @@ def add_inbetween_worldmatrix(self, context):
         return
     
     if obj.mode == 'POSE' and not context.selected_pose_bones:
-        self['inbetween_worldmatrix'] = 0.0 
+        quiet.write(self, 'inbetween_worldmatrix', 0.0)
         return
     bpy.ops.anim.inbetween_world_matrix('INVOKE_DEFAULT')
 
@@ -134,7 +136,7 @@ class InbetweenWorldMatrix(bpy.types.Operator):
     def invoke(self, context, event):
         #reset the values for dragging
         self.stop = False
-        context.window_manager.atb_ui['is_dragging'] = True
+        context.window_manager.atb_ui.is_dragging = True
         if context.selected_pose_bones:
             paths = [bone.path_from_id() for bone in context.selected_pose_bones]
         
@@ -198,12 +200,12 @@ class InbetweenWorldMatrix(bpy.types.Operator):
     def modal(self, context, event):
         scene = context.scene
         if self.stop:
-            context.window_manager.atb_ui['is_dragging'] = False
+            context.window_manager.atb_ui.is_dragging = False
             selected_items = context.selected_pose_bones if context.selected_pose_bones else context.selected_objects
             for item in selected_items:
                 if scene.tool_settings.use_keyframe_insert_auto:
                     add_keyframe(item)
-            self.atb['inbetween_worldmatrix'] = 0
+            quiet.write(self.atb, 'inbetween_worldmatrix', 0.0)
             redraw_areas(['PROPERTIES'])
             #modal is being cancelled because of undo issue with the modal running through the property
             return {'FINISHED'}
@@ -272,6 +274,7 @@ def find_mirror_bone(bone):
             
     return None
 
+@quiet.update_callback
 def blend_to_mirror(self, context):
     '''blend to mirrored pose'''
     
@@ -291,7 +294,7 @@ class BlendToMirroModal(bpy.types.Operator):
     def invoke(self, context, event):
         self.stop = False
         self.ui = context.window_manager.atb_ui
-        context.window_manager.atb_ui['is_dragging'] = True
+        context.window_manager.atb_ui.is_dragging = True
         #keep the initial matrix of each bone, by object and bone name
         self.start_matrices = {(bone.id_data.name, bone.name) : bone.matrix_basis.copy() for bone in context.selected_pose_bones or []}
         context.window_manager.modal_handler_add(self)
@@ -301,11 +304,11 @@ class BlendToMirroModal(bpy.types.Operator):
         scene = context.scene
         #finishing after release
         if self.stop:
-            context.window_manager.atb_ui['is_dragging'] = False
+            context.window_manager.atb_ui.is_dragging = False
             for bone in context.selected_pose_bones or []:
                 if scene.tool_settings.use_keyframe_insert_auto:
                     add_keyframe(bone)
-            self.ui['blend_mirror'] = 0
+            quiet.write(self.ui, 'blend_mirror', 0.0)
             redraw_areas(['PROPERTIES'])
             #modal is being cancelled because of undo issue with the modal running through the property
             return {'FINISHED'}

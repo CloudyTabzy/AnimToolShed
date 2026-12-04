@@ -22,6 +22,7 @@ import random
 from . import anim_tools
 from ..core import animdata
 from ..core import library
+from ..core import quiet
 
 def store_handles(key):
     #storing the distance between the handles bezier to the key value
@@ -79,7 +80,7 @@ class ScaleValuesOp(bpy.types.Operator):
         #reset the values for dragging
         self.stop = False
         ui = context.window_manager.atb_ui
-        ui['is_dragging'] = True
+        ui.is_dragging = True
         self.avg_value = dict()
         #dictionary of the keyframes and their original INITIAL values
         self.keyframes_values = dict()
@@ -119,8 +120,8 @@ class ScaleValuesOp(bpy.types.Operator):
                             self.keyframes_avg_value.update({key : avg_value})
                 
         if not self.keyframes_avg_value:
-            ui['is_dragging'] = False
-            ui.multikey['scale'] = 1
+            ui.is_dragging = False
+            quiet.write(ui.multikey, 'scale', 1.0)
             anim_tools.redraw_areas(['VIEW_3D'])
             return {'CANCELLED'}
                 
@@ -134,8 +135,8 @@ class ScaleValuesOp(bpy.types.Operator):
         
         #Quit the modal operator when the slider is released
         if self.stop:
-            ui['is_dragging'] = False
-            ui.multikey['scale'] = 1
+            ui.is_dragging = False
+            quiet.write(ui.multikey, 'scale', 1.0)
             anim_tools.redraw_areas(['VIEW_3D'])
             #modal is being cancelled because of undo issue with the modal running through the property
             return {'FINISHED'}
@@ -160,6 +161,7 @@ class ScaleValuesOp(bpy.types.Operator):
             
         return {'PASS_THROUGH'}
     
+@quiet.update_callback
 def scale_value(self, context):
     
     ui = context.window_manager.atb_ui
@@ -168,20 +170,21 @@ def scale_value(self, context):
     obj = context.object
     
     if obj is None or obj.animation_data is None or not library.can_change(obj):
-        self['scale'] = 1
+        quiet.write(self, 'scale', 1.0)
         return
     action = obj.animation_data.action
     
     if action is None:
-        self['scale'] = 1
+        quiet.write(self, 'scale', 1.0)
         return
     
     if context.mode == 'POSE' and not context.selected_pose_bones:
-        self['scale'] = 1
+        quiet.write(self, 'scale', 1.0)
         return
 
     bpy.ops.animtoolbox.multikey_scale_value('INVOKE_DEFAULT')
     
+@quiet.update_callback
 def random_value(self, context):
     
     for obj in library.changeable(context.selected_objects):
@@ -206,7 +209,7 @@ def random_value(self, context):
                     add_value(key, value * random.uniform(-threshold, threshold))
                 fcu.update()
     
-    self['randomness'] = 0.1
+    quiet.write(self, 'randomness', 0.1)
 
                                 
 def evaluate_value(self, context):

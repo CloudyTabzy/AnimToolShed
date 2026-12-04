@@ -24,6 +24,7 @@ import numpy as np
 from .. import temp_ctrls
 from ...core import animdata
 from ...core import library
+from ...core import quiet
 from ...core import selection
 from .common import redraw_areas
 from .filters import filter_properties
@@ -307,11 +308,12 @@ def get_fcu_inbetweens(bone, frame, fcu_inbetweens, inbetweens):
 
     return fcu_inbetweens
 
+@quiet.update_callback
 def add_inbetween_key(self, context):
     '''Adding a Breakdown keyframe that works also in Layers'''
     obj = context.object
     if obj is None or not library.can_change(obj):
-        self['inbetweener'] = 0.0
+        quiet.write(self, 'inbetweener', 0.0)
         return
     #The keys of a strip that is edited in tweak mode are stored on other frames than they are played on
     time = animdata.time_map(obj, animdata.assigned_action(obj))
@@ -351,7 +353,7 @@ def add_inbetween_key(self, context):
             fcu.keyframe_points[index_on_frame].co_ui = (frame, value)
         fcu.update()
         
-    self['inbetweener'] = 0.0
+    quiet.write(self, 'inbetweener', 0.0)
 
 class ApplyKeyframesOffset(bpy.types.Operator):
     """Offset keyframes for every selected object"""
