@@ -54,12 +54,6 @@ def draw_text_callback_px(self, context):
     blf.draw(font_id, self.text)
 
 
-def find_bone_in_datapath(datapath, context):
-    #iterating over the bones path from id
-    for bone in context.selected_pose_bones:
-        if bone.path_from_id() in datapath:
-            return bone
-
 def notification_invoke(self, context, text = 'Copy Matrix', size = 20.0):
     '''get ready and lauch the notification'''
     

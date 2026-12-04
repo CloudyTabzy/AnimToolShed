@@ -24,20 +24,12 @@ import numpy as np
 from mathutils import Matrix
 from ...core import animdata
 from ...core import library
+from ...core import lookup
 from ...core import quiet
-from .common import find_bone_in_datapath, redraw_areas
+from .common import redraw_areas
 from .filters import filter_matrix_properties
 from .matrices import reverse_childof_constraint
 from .keyframes import add_keyframe
-
-def get_matrix(obj, bone = None):
-    #get either matrix from bone or matrix world from object
-    if obj.mode == 'POSE':
-        matrix = bone.matrix.copy()
-    else:
-        matrix = obj.matrix_world.copy()
-        
-    return matrix
 
 def set_inbetween_matrix(self, source, matrix, matrix_other):
     
@@ -72,56 +64,34 @@ def add_inbetween_worldmatrix(self, context):
         return
     bpy.ops.anim.inbetween_world_matrix('INVOKE_DEFAULT')
 
+def item_matrix(item):
+    '''The matrix the inbetween blends: the pose matrix of a bone, the world matrix of an object'''
+    return item.matrix.copy() if isinstance(item, bpy.types.PoseBone) else item.matrix_world.copy()
+
 def get_matrix_other(self, context):
-    '''Get the matrix from the other frame, either previous or the next'''
-    
+    '''The matrices of the items on their previous and on their next key.
+    An item with a key on one side only gets a matrix for that side only.'''
     scene = context.scene
-    for item, frames in self.items_frames.items():
-        #get the next and previous frames
-        next_frames = [frame for frame in frames if frame > self.frame]
-        if next_frames:
-            next_frame = next_frames[0]    
-            
+    #the items by the frame they need, so that every frame is evaluated once
+    prev_frame_items = dict()
+    next_frame_items = dict()
+    for key, frames in self.items_frames.items():
         prev_frames = [frame for frame in frames if frame < self.frame]
         if prev_frames:
-            prev_frame = prev_frames[-1]    
-        if not prev_frame and not next_frame:
-            continue
-            
-        #get all the list of the frames from the different channels for each bone
-        #rest of the code is only for posebones
-        #creating a new dict to avoid frame_set at the same frame multiple times. It will get the matrix of multiple bones from each frame
-        #This is done just to avoid extra scene evaluation using frame_set
-        #adding the bone to the new flipped dict key using the frame number
-        prev_frame_bones = dict()                   
-        if prev_frame in prev_frame_bones:
-            prev_frame_bones[prev_frame].append(item)
-        else:
-            prev_frame_bones.update({prev_frame : [item]})
-            
-        #the bones that are on the next frame
-        next_frame_bones = dict()
-        if next_frame in next_frame_bones:
-            next_frame_bones[next_frame].append(item)
-        else:
-            next_frame_bones.update({next_frame : [item]})
-                
-        #Iterating the flipped dict with the frame as the key        
-        for prev_frame, bones in prev_frame_bones.items():
-            # go to the frame
-            scene.frame_set(int(prev_frame), subframe = prev_frame % 1)
-            for bone in bones:
-                matrix_prev = get_matrix(bone.id_data, bone)
-                self.items_matrix_prev.update({bone : matrix_prev})
-        for next_frame, bones in next_frame_bones.items():
-            # go to the frame
-            scene.frame_set(int(next_frame), subframe = next_frame % 1)
-            for bone in bones:
-                matrix_next = get_matrix(bone.id_data, bone)
-                self.items_matrix_next.update({bone : matrix_next})
-                
-    #going back to the original current frame
-    scene.frame_set(self.frame)
+            prev_frame_items.setdefault(prev_frames[-1], []).append(key)
+        next_frames = [frame for frame in frames if frame > self.frame]
+        if next_frames:
+            next_frame_items.setdefault(next_frames[0], []).append(key)
+
+    try:
+        for frame_items, matrices in ((prev_frame_items, self.items_matrix_prev), (next_frame_items, self.items_matrix_next)):
+            for frame, keys in frame_items.items():
+                scene.frame_set(int(frame), subframe = frame % 1)
+                for key in keys:
+                    matrices[key] = item_matrix(lookup.find_item(key))
+    finally:
+        #going back to the original current frame
+        scene.frame_set(int(self.frame), subframe = self.frame % 1)
 
 class InbetweenWorldMatrix(bpy.types.Operator):
     """Modal operator used while inbetween world matrix is running before release"""
@@ -132,84 +102,87 @@ class InbetweenWorldMatrix(bpy.types.Operator):
     def invoke(self, context, event):
         #reset the values for dragging
         self.stop = False
-        context.window_manager.atb_ui.is_dragging = True
-        if context.selected_pose_bones:
-            paths = [bone.path_from_id() for bone in context.selected_pose_bones]
-        
-        self.atb = context.window_manager.atb_ui
-        self.frame = round(context.scene.frame_current, 2)
-        self.inbetween_worldmatrix = self.atb.inbetween_worldmatrix
-        
-        #naming them as items because it is being used both for bones and objs
-        self.items_matrix_prev = dict() 
-        self.items_matrix_next = dict()
-        
-        self.items_matrix_org = dict()
-        self.items_frames = dict()
-        
-        for obj in context.selected_objects:
-            action = obj.animation_data.action
-            
-            bone = None
-            
-            fcurves = animdata.fcurves_of(obj, action)
-            for fcu in fcurves:
-                #filter selected bones
-                if obj.mode == 'POSE': #apply only to selected bones
-                    if fcu.data_path.split('].')[0]+']' not in paths:
-                        continue
-                    else:
-                        #get the related bone
-                        bone = find_bone_in_datapath(fcu.data_path, context)
-                        bonename = fcu.data_path.split('"')[1]
-                        if bonename in obj.pose.bones:
-                            bone = obj.pose.bones[bonename]
-                            
-                        if bone not in self.items_matrix_org:
-                            self.items_matrix_org.update({bone : bone.matrix.copy()})
-                            
-                else:
-                    if obj not in self.items_matrix_org:
-                        self.items_matrix_org.update({obj : obj.matrix_world.copy()})
-                    bone = obj
-                
-                #get all the frames from the fcurve
-                length = len(fcu.keyframe_points) * 2
-                keyframes = np.zeros(length)
-                fcu.keyframe_points.foreach_get('co', keyframes)
-                #the frames on which the keys are played, which is not where they are stored for a strip edited in tweak mode
-                time = animdata.time_map(obj, action)
-                frames = sorted([round(time.to_scene(frame), 2) for frame in keyframes[::2]])
-                #record all the frames
-                if bone in self.items_frames:
-                    self.items_frames[bone] += frames
-                    self.items_frames[bone] = sorted(set(self.items_frames[bone]))
-                else:
-                    self.items_frames.update({bone : frames})
-                    
-        get_matrix_other(self, context)    
-                
+        ui = context.window_manager.atb_ui
+        ui.is_dragging = True
+        try:
+            self.collect(context)
+        except Exception:
+            #a slider that stays marked as dragged would block every slider of the add-on
+            ui.is_dragging = False
+            quiet.write(ui, 'inbetween_worldmatrix', 0.0)
+            raise
         context.window_manager.modal_handler_add(self)
         return {'RUNNING_MODAL'}
-        
+
+    def collect(self, context):
+        '''The items to blend with their matrices now and on their previous and next keys.
+        Items are kept by name (core/lookup.py) and found again on every step of the drag.'''
+        self.frame = round(context.scene.frame_current, 2)
+        self.inbetween_worldmatrix = context.window_manager.atb_ui.inbetween_worldmatrix
+
+        #naming them as items because it is being used both for bones and objs
+        self.items_matrix_prev = dict()
+        self.items_matrix_next = dict()
+
+        self.items_matrix_org = dict()
+        self.items_frames = dict()
+
+        selected_bones = context.selected_pose_bones or []
+        #objects without animation have no keys to blend between, linked ones cannot be changed
+        for obj in library.changeable(context.selected_objects):
+            action = animdata.assigned_action(obj)
+            if action is None:
+                continue
+            if obj.mode == 'POSE':
+                #the selected bones of this object, by the start of their data paths
+                items = {bone.path_from_id(): bone for bone in selected_bones if bone.id_data == obj}
+            else:
+                items = {'': obj}
+            if not items:
+                continue
+            #the frames on which the keys are played, which is not where they are stored for a strip edited in tweak mode
+            time = animdata.time_map(obj, action)
+            for fcu in animdata.fcurves_of(obj, action):
+                if obj.mode == 'POSE':
+                    path = fcu.data_path.split('].')[0] + ']'
+                    item = items.get(path)
+                    if item is None:
+                        continue
+                else:
+                    item = obj
+                key = lookup.item_key(item)
+                if key not in self.items_matrix_org:
+                    self.items_matrix_org[key] = item_matrix(item)
+
+                #get all the frames from the fcurve
+                keyframes = np.zeros(len(fcu.keyframe_points) * 2)
+                fcu.keyframe_points.foreach_get('co', keyframes)
+                frames = [round(time.to_scene(frame), 2) for frame in keyframes[::2]]
+                self.items_frames[key] = sorted(set(self.items_frames.get(key, [])).union(frames))
+
+        get_matrix_other(self, context)
+
     def modal(self, context, event):
         scene = context.scene
+        ui = context.window_manager.atb_ui
         if self.stop:
-            context.window_manager.atb_ui.is_dragging = False
-            selected_items = context.selected_pose_bones if context.selected_pose_bones else context.selected_objects
-            for item in selected_items:
-                if scene.tool_settings.use_keyframe_insert_auto:
-                    add_keyframe(item)
-            quiet.write(self.atb, 'inbetween_worldmatrix', 0.0)
+            ui.is_dragging = False
+            if scene.tool_settings.use_keyframe_insert_auto:
+                #the items the slider moved, not other selected objects that have no keys to blend between
+                for key in self.items_matrix_org:
+                    item = lookup.find_item(key)
+                    if item is not None:
+                        add_keyframe(item)
+            quiet.write(ui, 'inbetween_worldmatrix', 0.0)
             redraw_areas(['PROPERTIES'])
             #modal is being cancelled because of undo issue with the modal running through the property
             return {'FINISHED'}
-        
+
         if event.value == 'RELEASE':  # Stop the modal on next frame. Don't block the event since we want to exit the field dragging
             self.stop = True
 
-        if self.inbetween_worldmatrix != self.atb.inbetween_worldmatrix:
-            self.inbetween_worldmatrix = self.atb.inbetween_worldmatrix
+        if self.inbetween_worldmatrix != ui.inbetween_worldmatrix:
+            self.inbetween_worldmatrix = ui.inbetween_worldmatrix
 
         #Add the inbetween value that was calculated during the invoke
         if self.inbetween_worldmatrix > 0:
@@ -217,19 +190,23 @@ class InbetweenWorldMatrix(bpy.types.Operator):
         elif self.inbetween_worldmatrix < 0:
             items_matrix_other = self.items_matrix_prev
         else:
-            return {'PASS_THROUGH'}
+            #back at zero, also when the drag was cancelled: every item gets the matrix it started with
+            items_matrix_other = self.items_matrix_org
 
-        for bone, matrix_other in items_matrix_other.items():
-            matrix = set_inbetween_matrix(self, bone, self.items_matrix_org[bone], matrix_other)
-            matrix = filter_matrix_properties(context, self.items_matrix_org[bone], matrix)
-            if bone.id_data.mode == 'POSE':
-                bone.matrix = matrix
+        for key, matrix_other in items_matrix_other.items():
+            item = lookup.find_item(key)
+            if item is None:
+                continue
+            matrix = set_inbetween_matrix(self, item, self.items_matrix_org[key], matrix_other)
+            matrix = filter_matrix_properties(context, self.items_matrix_org[key], matrix)
+            if isinstance(item, bpy.types.PoseBone):
+                item.matrix = matrix
             else:
-                bone.matrix_world = matrix
-            
+                item.matrix_world = matrix
+
             if scene.tool_settings.use_keyframe_insert_auto:
-                add_keyframe(bone)
-                        
+                add_keyframe(item)
+
         return {'PASS_THROUGH'}
 
 def find_mirror_bone(bone):

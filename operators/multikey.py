@@ -26,6 +26,7 @@ import random
 from . import anim_tools
 from ..core import animdata
 from ..core import library
+from ..core import lookup
 from ..core import quiet
 
 def store_handles(key):
@@ -72,45 +73,20 @@ class ScaleValuesOp(bpy.types.Operator):
         self.stop = False
         ui = context.window_manager.atb_ui
         ui.is_dragging = True
-        self.avg_value = dict()
-        #dictionary of the keyframes and their original INITIAL values
-        self.keyframes_values = dict()
-        self.keyframes_handle_right = dict()
-        self.keyframes_handle_left = dict()
-        
-        #the average value for each fcurve
-        self.keyframes_avg_value = dict()
-        
-        for obj in library.changeable(context.selected_objects):
-            if animdata.assigned_action(obj) is None:
-                continue
-            fcurves = animdata.assigned_fcurves(obj)
-            for fcu in fcurves:
-                if obj.mode == 'POSE':
-                    if selected_bones_filter(obj, fcu.data_path):
-                        continue                       
-                if anim_tools.filter_properties(context.scene.animtoolbox, fcu):
-                    continue
-                
-                #avg and value list per fcurve
-                avg_value = []
-                value_list = []
-                for key in fcu.keyframe_points: 
-                    if key.select_control_point: 
-                        value_list.append(key.co[1])
-                        self.keyframes_values.update({key : key.co[1]})
-                        self.keyframes_handle_right.update({key : key.handle_right[1]})
-                        self.keyframes_handle_left.update({key : key.handle_left[1]})
-                        
-                if len(value_list)>1:
-                    #the average value with the scale property added to it
-                    avg_value = sum(value_list) / len(value_list)
-                    
-                    for key in fcu.keyframe_points: 
-                        if key.select_control_point:
-                            self.keyframes_avg_value.update({key : avg_value})
-                
-        if not self.keyframes_avg_value:
+        #For each F-curve the selected keys as they were when the drag started, and the average they are scaled
+        #around. A keyframe point kept from one step to the next can be freed meanwhile (adding a key moves the
+        #others to new memory), so only the curve's key and the frames are kept, and both are looked up again
+        #on every step: [(curve key, average, [[index, frame, value, right handle, left handle], ...]), ...]
+        self.curves = []
+        try:
+            self.collect(context)
+        except Exception:
+            #a slider that stays marked as dragged would block every slider of the add-on
+            ui.is_dragging = False
+            quiet.write(ui.multikey, 'scale', 1.0)
+            raise
+
+        if not self.curves:
             ui.is_dragging = False
             quiet.write(ui.multikey, 'scale', 1.0)
             anim_tools.redraw_areas(['VIEW_3D'])
@@ -118,9 +94,29 @@ class ScaleValuesOp(bpy.types.Operator):
                 
         context.window_manager.modal_handler_add(self)
         return {'RUNNING_MODAL'}
-        
+
+    def collect(self, context):
+        '''Fill self.curves with the selected keys of every F-curve the slider scales'''
+        for obj in library.changeable(context.selected_objects):
+            if animdata.assigned_action(obj) is None:
+                continue
+            fcurves = animdata.assigned_fcurves(obj)
+            for fcu in fcurves:
+                if obj.mode == 'POSE':
+                    if selected_bones_filter(obj, fcu.data_path):
+                        continue
+                if anim_tools.filter_properties(context.scene.animtoolbox, fcu):
+                    continue
+
+                keys = [[index, key.co[0], key.co[1], key.handle_right[1], key.handle_left[1]]
+                        for index, key in enumerate(fcu.keyframe_points) if key.select_control_point]
+                #a single selected key has no average to be scaled around
+                if len(keys) > 1:
+                    average = sum(key[2] for key in keys) / len(keys)
+                    self.curves.append((lookup.fcurve_key(obj, fcu), average, keys))
+
     def modal(self, context, event):
-        
+
         ui = context.window_manager.atb_ui
         scale = ui.multikey.scale
         
@@ -136,20 +132,34 @@ class ScaleValuesOp(bpy.types.Operator):
             self.stop = True
             return {'PASS_THROUGH'}
             
-        for key, key_value in self.keyframes_values.items():
-            if not key.select_control_point:
+        for curve_key, avg_value, keys in self.curves:
+            #the curve can be gone: deleted, or its object renamed or given another action
+            fcu = lookup.find_fcurve(curve_key)
+            if fcu is None:
                 continue
-            if key not in self.keyframes_avg_value:
-                continue
-            avg_value = self.keyframes_avg_value[key]
-            handle_right_value = self.keyframes_handle_right[key]
-            handle_left_value = self.keyframes_handle_left[key]
-            
-            #add the value of the distance from the average * scale factor
-            key.co[1] = avg_value + ((key_value - avg_value)*scale)
-            key.handle_right[1] = avg_value + ((handle_right_value - avg_value)*scale)
-            key.handle_left[1] = avg_value + ((handle_left_value - avg_value)*scale)
-            
+            points = fcu.keyframe_points
+            frame_indices = None
+            for stored in keys:
+                index, frame, key_value, handle_right_value, handle_left_value = stored
+                if index >= len(points) or points[index].co[0] != frame:
+                    #keys were added or removed: find each key by its frame, once for the curve
+                    if frame_indices is None:
+                        co = [0.0] * (2 * len(points))
+                        points.foreach_get('co', co)
+                        frame_indices = {key_frame: i for i, key_frame in enumerate(co[0::2])}
+                    index = frame_indices.get(frame)
+                    if index is None:
+                        continue
+                    stored[0] = index
+                key = points[index]
+                if not key.select_control_point:
+                    continue
+
+                #add the value of the distance from the average * scale factor
+                key.co[1] = avg_value + ((key_value - avg_value)*scale)
+                key.handle_right[1] = avg_value + ((handle_right_value - avg_value)*scale)
+                key.handle_left[1] = avg_value + ((handle_left_value - avg_value)*scale)
+
         return {'PASS_THROUGH'}
     
 @quiet.update_callback

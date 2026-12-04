@@ -32,6 +32,8 @@ import contextlib
 
 import bpy
 
+from .lookup import object_key as _object_key
+
 _bone_keys = []    # [((object name, library path), bone name)]
 _object_keys = []  # [(object name, library path)]
 _paused = 0        # how many paused() blocks are open
@@ -53,10 +55,6 @@ def paused():
 
 def is_paused():
     return _paused > 0
-
-
-def _object_key(obj):
-    return (obj.name, obj.library.filepath if obj.library else None)
 
 
 def _bone_key(pose_bone):

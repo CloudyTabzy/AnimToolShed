@@ -65,6 +65,7 @@ animtoolbox/
     core/                  helpers without a user interface
         animdata.py            actions, slots and their F-curves, NLA time
         library.py             linked data that must not be changed
+        lookup.py              finding objects, bones and F-curves again by name
         quiet.py               setting a property without its update callback
         selection.py           selection order
         idprops.py             reading values back from custom properties
@@ -138,7 +139,12 @@ Version 0.2.0, December 2026:
     whenever the constraints allow it, also when the rig is not at the world
     origin.
   - What was copied survives an undo and a change of scene.
-- Inbetween sliders no longer write keys that are not numbers.
+- Inbetween sliders no longer write keys that are not numbers. The world
+  space inbetween works on a frame before the first key or after the last,
+  and with an object without animation selected; it raised an error there,
+  after which no slider of the add-on worked until Blender was restarted.
+  Dragging it back to zero, or cancelling with Esc, puts the pose back, and
+  with auto keying only the items it moved get a key.
 - The keyframe offset slider handles bone names with quotes and is about
   twice as fast.
 - Blend to Mirror finds the opposite bone with Blender's naming rules.
@@ -152,6 +158,8 @@ Version 0.2.0, December 2026:
   - It works on a channel that is at its default value, on a pose that is put
     back to zero, and on an armature in object mode.
   - The sliders skip objects without animation.
+  - The scale slider keeps scaling the keys it started with when keys are
+    added to the curve during the drag, instead of losing track of them.
 - Rigger Toolbox
   - Merge Rigs keeps every bone of the active rig once when more than two
     rigs are merged, and ends in the mode it started in instead of edit mode.
