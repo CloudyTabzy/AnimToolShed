@@ -35,15 +35,18 @@ def get_frame_range(context, obj):
         if obj.mode == 'POSE':
             bones_paths = [bone.path_from_id() for bone in context.selected_pose_bones if bone.name in obj.pose.bones]
         fcurves = animdata.assigned_fcurves(obj)
+        #the frames on which the keys are played, which is not where they are stored for a strip edited in tweak mode
+        time = animdata.time_map(obj, animdata.assigned_action(obj))
 
         for fcu in fcurves:
             path = fcu.data_path.split('"].')[0] + '"]'
             if obj.mode == 'POSE' and path not in bones_paths:
                 continue
             for keyframe in fcu.keyframe_points:
-                smartframes.add(round(keyframe.co[0], 2))
+                frame = round(time.to_scene(keyframe.co[0]), 2)
+                smartframes.add(frame)
                 if keyframe.select_control_point:
-                    frame_range.append(round(keyframe.co[0], 2))
+                    frame_range.append(frame)
 
         return smartframes
 
@@ -254,10 +257,11 @@ class PasteMatrix(bpy.types.Operator):
                     paste_keyframes_get_inbetweens(scene, target, inbetweens, frame, frame_range, fcu_inbetweens, locked_fcus, bones_prevrot)
             
             if len(frame_range) > 1:
+                time = animdata.time_map(obj, animdata.assigned_action(obj))
                 if inbetweens:
-                    add_interpolations(fcu_inbetweens.keys(), fcu_inbetweens, frames  = frame_range[:-1])
+                    add_interpolations(fcu_inbetweens.keys(), fcu_inbetweens, frames  = frame_range[:-1], time = time)
                 else:
-                    set_auto_handles(fcu_inbetweens.keys(), frame_range)
+                    set_auto_handles(fcu_inbetweens.keys(), frame_range, time)
             
         if context.scene.frame_current_final != frame_current_final:
             scene.frame_current = int(frame_current_final)
@@ -691,10 +695,11 @@ class PasteRelativeMatrix(bpy.types.Operator):
                     paste_keyframes_get_inbetweens(scene, target, inbetweens, frame, frame_range, fcu_inbetweens, locked_fcus, bones_prevrot)
             
             if len(frame_range) > 1:
+                time = animdata.time_map(obj, animdata.assigned_action(obj))
                 if inbetweens:
-                    add_interpolations(fcu_inbetweens.keys(), fcu_inbetweens, frames  = frame_range[:-1])
+                    add_interpolations(fcu_inbetweens.keys(), fcu_inbetweens, frames  = frame_range[:-1], time = time)
                 else:
-                    set_auto_handles(fcu_inbetweens.keys(), frame_range)
+                    set_auto_handles(fcu_inbetweens.keys(), frame_range, time)
 
         #return to the original frame in case of using frame range
         if context.scene.frame_current != frame_current:

@@ -61,29 +61,37 @@ def update_bake_range(self, context):
     if self.bake_range[0] >= self.bake_range[1]:
         self['bake_range'][1] = self.bake_range[0] + 1
 
-def get_framerange(fcu = None):
-    #get the start and end frames
+def key_frames(fcu, owner):
+    '''The scene frames on which the owner plays the keys of the F-curve, rounded as the bake uses them.
+    They differ from the frames the keys are stored at when the action is in a moved or scaled strip'''
+    time = animdata.time_map(owner, fcu.id_data)
+    return [round(time.to_scene(keyframe.co[0]), 2) for keyframe in fcu.keyframe_points]
+
+def get_framerange(fcu = None, owner = None):
+    #get the start and end frames, in the time of the scene
     scene = bpy.context.scene
     bake_range_type = scene.btc.bake_range_type
 
     #check that there is something in the action otherwise use the scene frame range
     frame_end = fcu.id_data.frame_range[1] if fcu else None
-    
+
     if bake_range_type == 'KEYFRAMES' and fcu and frame_end:
+        time = animdata.time_map(owner, fcu.id_data)
         if len(fcu.keyframe_points) < 2:
             action = fcu.id_data
-            range = action.frame_range[1] - action.frame_range[0]
-            if range > 5:
-                frame_start = round(action.frame_range[0])
-                frame_end = round(action.frame_range[1]+1)
+            action_start, action_end = sorted(time.to_scene(frame) for frame in action.frame_range)
+            if action_end - action_start > 5:
+                frame_start = round(action_start)
+                frame_end = round(action_end+1)
             else:
                 #In case the action is very short, because maybe it's just adjustment layer then get the scene frame range
                 frame_start = scene.frame_start
                 frame_end = scene.frame_end+1
         else:
             #if it is not smartbake or if it's only 2 frames
-            frame_start = round(fcu.range()[0])
-            frame_end = round(fcu.range()[1]+1)
+            fcu_start, fcu_end = sorted(time.to_scene(frame) for frame in fcu.range())
+            frame_start = round(fcu_start)
+            frame_end = round(fcu_end+1)
 
     elif bake_range_type == 'CUSTOM':
         frame_start = scene.btc.bake_range[0]
@@ -96,9 +104,12 @@ def get_framerange(fcu = None):
     return frame_start, frame_end
 
 class smartfcu:
-    def __init__(self, fcu, posebone, sb = True, ik = False):
+    def __init__(self, fcu, posebone, sb = True, ik = False, owner = None):
+        '''owner is the object that plays fcu, when it is not the object of the posebone'''
         self.posebone = posebone
         self.org_obj = posebone.id_data
+        #the object that plays self.fcu, the F-curve the keys are written to
+        self.owner = self.org_obj
         self.fcu = fcu
         if fcu:
             self.data_path = fcu.data_path
@@ -120,14 +131,22 @@ class smartfcu:
         #get the start and end frames
         scene = bpy.context.scene
         self.bake_range_type = scene.btc.bake_range_type
-        self.frame_start, self.frame_end = get_framerange(fcu)
+        if owner is None:
+            owner = self.org_obj
+        self.frame_start, self.frame_end = get_framerange(fcu, owner)
 
-        self.update_frames(fcu, sb)
+        self.update_frames(fcu, sb, owner)
 
-    def update_frames(self, fcu, sb):
+    def key_time(self):
+        '''How the keys of self.fcu are played in time'''
+        return animdata.time_map(self.owner, self.fcu.id_data)
+
+    def update_frames(self, fcu, sb, owner = None):
         '''update the fcurve frames from all the actions '''
 
-        frame_start, frame_end = get_framerange(fcu)
+        if owner is None:
+            owner = self.org_obj
+        frame_start, frame_end = get_framerange(fcu, owner)
         #In case of multiple actions(layers) it will get the min and max of their frame ranges
         if hasattr(self, 'frame_start'):
             self.frame_start = min(self.frame_start, frame_start)
@@ -138,7 +157,7 @@ class smartfcu:
 
         #Get all the frames either smartbake or not
         if sb and self.bake_range_type == 'KEYFRAMES' and fcu: #and (len(fcu.keyframe_points) > 2 or len(self.frames) > 2)
-            self.frames += [round(keyframe.co[0], 2) for keyframe in fcu.keyframe_points]
+            self.frames += key_frames(fcu, owner)
 
             #Filter out the frames that are out of range
             self.frames += list(filter(lambda frame:  self.frame_start <= frame <= self.frame_end, self.frames))
@@ -150,19 +169,28 @@ class smartfcu:
 
     def add_interpolations(self, ctrl_fcu = None):
         
-        keyframe_points = [keyframe for keyframe in self.fcu.keyframe_points]
+        #the keys with the scene frame they are played on
+        time = self.key_time()
+        keyframe_points = [(round(time.to_scene(keyframe.co[0]), 2), keyframe) for keyframe in self.fcu.keyframe_points]
         #if there are keyframes from the ctrl fcurve then add them to the interpolations
         if ctrl_fcu:
-            keyframe_points += [keyframe for keyframe in ctrl_fcu.keyframe_points]
+            keyframe_points += [(round(keyframe.co[0], 2), keyframe) for keyframe in ctrl_fcu.keyframe_points]
         if len(keyframe_points):
             #updating and not just getting a new dict in case of baking both from origin and from the ctrls
-            self.interpolations.update({round(keyframe.co[0], 2) : keyframe.interpolation for keyframe in keyframe_points})
-            self.handle_left_types.update({round(keyframe.co[0], 2) : keyframe.handle_left_type for keyframe in keyframe_points})
-            self.handle_right_types.update({round(keyframe.co[0], 2) : keyframe.handle_right_type for keyframe in keyframe_points})
+            self.interpolations.update({frame : keyframe.interpolation for frame, keyframe in keyframe_points})
+            self.handle_left_types.update({frame : keyframe.handle_left_type for frame, keyframe in keyframe_points})
+            self.handle_right_types.update({frame : keyframe.handle_right_type for frame, keyframe in keyframe_points})
         else:
             self.interpolations = {frame : 'BEZIER' for frame in self.frames}
             self.handle_left_types = self.handle_right_types = {frame : 'FREE' for frame in self.frames}
-        
+
+        #A frame that comes from another layer or from a key on the controller has no key on this F-curve yet.
+        #It becomes a bezier key like the others, otherwise the curve after it is not fitted and keeps default handles
+        for frame in self.frames:
+            if frame not in self.interpolations:
+                self.interpolations[frame] = 'BEZIER'
+                self.handle_left_types[frame] = self.handle_right_types[frame] = 'FREE'
+
     def add_inbetweens(self):
         '''Two frames inside every gap between keys. The values baked on them are turned into handles afterwards.
         Whole frames are used when the gap has room for them: what is baked from is often keyed on
@@ -213,10 +241,13 @@ class smartfcu:
         if hasattr(smartfcurve, 'handle_right_types'):
             self.handle_right_types = smartfcurve.handle_right_types
 
-    def update_fcurves(self, fcu, data_path):
-        '''update the fcurves, for example after adding a new one'''
+    def update_fcurves(self, fcu, data_path, owner = None):
+        '''update the fcurves, for example after adding a new one. owner is the object that plays fcu'''
         self.fcu = fcu
-        self.group = fcu.group.name
+        if owner is not None:
+            self.owner = owner
+        if fcu.group:
+            self.group = fcu.group.name
         self.data_path = data_path
 
 def get_bone_fcurves(posebone):
@@ -386,6 +417,9 @@ def get_bone_layers_actions(bone, actions):
 
 def deselect_all_fcurves(fcurves):
     #hide and unselect all the fcurve channels
+    if not len(fcurves):
+        #an action that was just created has none
+        return
     array_true = [True] * len(fcurves)
     array_false = [False] * len(fcurves)
     fcurves.foreach_set('hide', array_true)
@@ -480,7 +514,8 @@ def smartbake_add_fcurve(fcu_container , data_path, array_index, groupname):
 
     return fcu_container.fcurves.ensure(data_path, index = array_index, group_name = groupname)
 
-def get_smartfcurve(fcu, smartfcus, posebone, data_path, index = None, sb = True):
+def get_smartfcurve(fcu, smartfcus, posebone, data_path, index = None, sb = True, owner = None):
+    '''owner is the object that plays fcu, when it is not the object of the posebone'''
 
     array_index = fcu.array_index if fcu else index
 
@@ -492,9 +527,9 @@ def get_smartfcurve(fcu, smartfcus, posebone, data_path, index = None, sb = True
     if (data_path, array_index) in smartfcus:
         smartfcurve = smartfcus[(data_path, array_index)]
         #merge frames with previous frames
-        smartfcurve.update_frames(fcu, sb)
+        smartfcurve.update_frames(fcu, sb, owner)
     else:
-        smartfcurve = smartfcu(fcu, posebone, sb)
+        smartfcurve = smartfcu(fcu, posebone, sb, owner = owner)
         smartfcus.update({(data_path, array_index) : smartfcurve})
         smartfcurve.data_path = data_path
         smartfcurve.index = array_index
@@ -549,11 +584,12 @@ def remove_unnecessey_keyframes(smartfcurve):
     #Only the baked range is cleaned. Keys before and after it are animation that the bake did not touch
     baked_frames = set(smartfcurve.all_frames)
     first_frame, last_frame = min(baked_frames), max(baked_frames)
+    time = smartfcurve.key_time()
     i = 0
 
     while i < len(keyframes):
         key = keyframes[i]
-        frame = round(key.co[0], 2)
+        frame = round(time.to_scene(key.co[0]), 2)
         if first_frame <= frame <= last_frame and frame not in baked_frames:
             keyframes.remove(key)
         else:

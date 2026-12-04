@@ -179,7 +179,9 @@ class InbetweenWorldMatrix(bpy.types.Operator):
                 length = len(fcu.keyframe_points) * 2
                 keyframes = np.zeros(length)
                 fcu.keyframe_points.foreach_get('co', keyframes)
-                frames = sorted([round(frame, 2) for frame in keyframes[::2]])
+                #the frames on which the keys are played, which is not where they are stored for a strip edited in tweak mode
+                time = animdata.time_map(obj, action)
+                frames = sorted([round(time.to_scene(frame), 2) for frame in keyframes[::2]])
                 #record all the frames
                 if bone in self.items_frames:
                     self.items_frames[bone] += frames

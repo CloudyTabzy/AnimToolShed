@@ -73,11 +73,8 @@ def add_frame_offset(obj, frame, add = False):
         return frame
     if not len(anim_data.nla_tracks):
         return frame
-    offset = frame - anim_data.nla_tweak_strip_time_to_scene(frame)
-    
-    frame = frame + offset if add else frame - offset
-
-    return frame
+    #without add: the scene frame on which a key is played. With add: where a scene frame is stored
+    return anim_data.nla_tweak_strip_time_to_scene(frame, invert = add)
 
 def get_previous_frame(frame, frames):
     # Getting the previous Previous frame

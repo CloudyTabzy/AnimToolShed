@@ -21,7 +21,6 @@
 
 import bpy
 from mathutils import Matrix
-import numpy as np
 from .. import anim_tools
 from ...core import selection
 from ...core import animdata
@@ -30,7 +29,7 @@ from .constraints import get_con_influence, get_constrained_bones
 from .rig import find_pole_vector, get_bone_matrix
 from .fcurves import (
     add_missing_ctrl_smartfcurves, add_missing_fcurves, copy_modifiers, get_bone_layers_actions,
-    get_enabled_keyframes, get_framerange, get_smartfcurve, get_smartframes, get_transforms_array,
+    get_enabled_keyframes, get_framerange, get_smartfcurve, get_smartframes, get_transforms_array, key_frames,
     paste_modifiers, remove_unnecessey_keyframes, replace_rot_mode, smartbake_add_fcurve, smartfcu,
 )
 
@@ -127,7 +126,7 @@ def smartbake_to_ctrls(context, self, posebones, ctrls, ctrl_rig = None, distanc
             #getting the action or channelbag for adding new fcurves
             fcurves_container = animdata.channelbag_of(ctrl_rig, ctrl_rig.animation_data.action, ensure=True)
             fcu_new = smartbake_add_fcurve(fcurves_container, new_data_path, smartfcurve.index, smartfcurve.group)
-            smartfcurve.update_fcurves(fcu_new, new_data_path)
+            smartfcurve.update_fcurves(fcu_new, new_data_path, ctrl_rig)
             if anim_tools.filter_properties(self, fcu_new):
                 fcu_new.select = False
                 fcu_new.hide = True
@@ -174,11 +173,9 @@ def smartbake_to_ik(context, posebones, chain, sb):
                 path = fcu.data_path.split('"].')[0] + ('"]')
                 if path not in bone_path_ids:
                     continue
-                frames = np.zeros(len(fcu.keyframe_points)*2)
-                fcu.keyframe_points.foreach_get('co', frames)
-                frames = frames[::2]
-                smartframes.update(frames)
-                frame_start, frame_end = get_framerange(fcu)
+                #the frames on which the keys are played, which is not where they are stored for an action in a moved strip
+                smartframes.update(key_frames(fcu, obj))
+                frame_start, frame_end = get_framerange(fcu, obj)
                 frames_start.append(frame_start)
                 frames_end.append(frame_end)
                 if scene.btc.bake_range_type != 'KEYFRAMES':
@@ -477,9 +474,10 @@ def write_keyframes(scene, smartframes, smartfcus, chain, bake_ctrls, posebones)
         if not smartfcurve.interpolations:
             continue
         
+        time = smartfcurve.key_time()
         for key in smartfcurve.fcu.keyframe_points:
             #skip inbetween keyframes
-            frame = round(key.co[0], 2)
+            frame = round(time.to_scene(key.co[0]), 2)
             if frame in smartfcurve.inbetweens:
                 continue
             if frame not in smartfcurve.interpolations:
@@ -511,10 +509,14 @@ def add_interpolations(smartfcus):
         fcu = smartfcurve.fcu
         keys = fcu.keyframe_points
         inbetweens = set(smartfcurve.inbetweens)
+        #The lists of the smartfcurve hold scene frames. The keys of an action in a moved strip are stored elsewhere
+        time = smartfcurve.key_time()
+        def scene_frame(key):
+            return round(time.to_scene(key.co[0]), 2)
 
         i = 0
         while i < len(keys)-3:
-            frame = round(keys[i].co[0], 2)
+            frame = scene_frame(keys[i])
             if frame not in smartfcurve.interpolations:
                 i +=1
                 continue
@@ -529,7 +531,7 @@ def add_interpolations(smartfcus):
                 continue
 
             #the next two keys have to be the inbetweens of this key, keys that are a frame apart have none
-            if round(keys[i+1].co[0], 2) not in inbetweens or round(keys[i+2].co[0], 2) not in inbetweens:
+            if scene_frame(keys[i+1]) not in inbetweens or scene_frame(keys[i+2]) not in inbetweens:
                 i +=1
                 continue
 
@@ -558,7 +560,7 @@ def add_interpolations(smartfcus):
         
         while i < len(keys):
             key = keys[i]
-            if round(key.co[0], 2) in smartfcurve.inbetweens:
+            if scene_frame(key) in inbetweens:
                 keys.remove(key)
             else:
                 i += 1
@@ -617,7 +619,7 @@ def smartbake(context, org_action, posebones, ids):
                     if action != org_action and (fcu.data_path, fcu.array_index) not in org_action_fcus:
                         fcurves_container = animdata.channelbag_of(posebone.id_data, org_action, ensure=True)
                         # check if the fcurve exists in the original action, and if not then create one
-                        org_fcu = smartbake_add_fcurve(fcurves_container, fcu.data_path, fcu.array_index, fcu.group.name)
+                        org_fcu = smartbake_add_fcurve(fcurves_container, fcu.data_path, fcu.array_index, fcu.group.name if fcu.group else posebone.name)
                         smartfcurve.fcu = org_fcu
                         #Add frames from other smartfcurves, need to check if I need to move this after the first iteration
                         org_action_fcus.add((org_fcu.data_path, org_fcu.array_index))
@@ -688,11 +690,11 @@ def smartbake(context, org_action, posebones, ids):
                     #update the smartfcurve frames from the controlers
                     smartfcurve = smartfcus.get((origin_data_path, ctrl_fcu.array_index))
                     if smartfcurve:
-                        smartfcurve.update_frames(ctrl_fcu, scene.btc.smartbake)
+                        smartfcurve.update_frames(ctrl_fcu, scene.btc.smartbake, ctrl_rig)
                     else:
                         #Add the fcurve if it's in the ctrl but not in the original action
                         fcu = smartbake_add_fcurve(fcurves_container, origin_data_path, ctrl_fcu.array_index, posebone.name)
-                        smartfcurve = get_smartfcurve(ctrl_fcu, smartfcus, posebone, origin_data_path, ctrl_fcu.array_index, scene.btc.smartbake)
+                        smartfcurve = get_smartfcurve(ctrl_fcu, smartfcus, posebone, origin_data_path, ctrl_fcu.array_index, scene.btc.smartbake, owner = ctrl_rig)
                         if smartfcurve : smartfcurve.fcu = fcu
 
                     #getting the group name from posebone instead of the ctrl group name

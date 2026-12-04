@@ -133,6 +133,9 @@ def add_offset(obj, offset, prev_offset, bone_id = None, fcurves = None):
     if fcurves is None:
         fcurves = animdata.assigned_fcurves(obj)
 
+    #The offset is in frames of the scene. A scaled strip plays its keys faster or slower, a reversed one backwards
+    shift = (offset - prev_offset) / animdata.time_map(obj, animdata.assigned_action(obj)).rate
+
     for fcu in fcurves:
         if bone_id is not None:
             if bone_id not in fcu.data_path:
@@ -160,9 +163,9 @@ def add_offset(obj, offset, prev_offset, bone_id = None, fcurves = None):
             select_control_points = 1
 
         #add the new frame values only to the frames, every second item
-        keyframes[::2] += (offset - prev_offset) * select_control_points
-        updated_left_handle[::2] += (offset - prev_offset) * select_control_points
-        updated_right_handle[::2] += (offset - prev_offset) * select_control_points
+        keyframes[::2] += shift * select_control_points
+        updated_left_handle[::2] += shift * select_control_points
+        updated_right_handle[::2] += shift * select_control_points
         
         #add the new values to all the keyframes altogether
         fcu.keyframe_points.foreach_set('co', keyframes)
@@ -209,6 +212,49 @@ def add_keyframe(bone, locked_fcus = None):
 
             bone.keyframe_insert(transform, index = i, group = bone.name, frame = bpy.context.scene.frame_current_final)
 
+def keyed_values(target, transform, curves, frame):
+    '''The values Blender would key for a property of the target on this frame: {F-curve : value}.
+
+    With strips in the NLA a key is not the value of the property, it is blended with what the strips play.
+    Blender does that conversion when it inserts a key. So the keys are inserted and read, and after that
+    the F-curves are put back as they were'''
+    obj = target.id_data
+    stored_at = animdata.time_map(obj, animdata.assigned_action(obj)).to_keys(frame)
+    value = target.path_resolve(transform)
+    is_array = hasattr(value, '__len__') and not isinstance(value, str)
+
+    def key_on_frame(fcu):
+        for index, key in enumerate(fcu.keyframe_points):
+            if abs(key.co[0] - stored_at) < 1e-3:
+                return index
+        return None
+
+    #A key that is on the frame already gets its own values back, with its handles and its selection
+    kept = dict()
+    for fcu in curves:
+        index = key_on_frame(fcu)
+        if index is not None:
+            key = fcu.keyframe_points[index]
+            kept[fcu] = (tuple(key.co), tuple(key.handle_left), tuple(key.handle_right),
+                         key.select_control_point, key.select_left_handle, key.select_right_handle)
+
+    for fcu in curves:
+        target.keyframe_insert(transform, index = fcu.array_index if is_array else -1, frame = frame)
+    values = {fcu : fcu.evaluate(stored_at) for fcu in curves}
+
+    for fcu in curves:
+        index = key_on_frame(fcu)
+        if index is None:
+            continue
+        key = fcu.keyframe_points[index]
+        if fcu in kept:
+            key.co, key.handle_left, key.handle_right = kept[fcu][:3]
+            key.select_control_point, key.select_left_handle, key.select_right_handle = kept[fcu][3:]
+        else:
+            fcu.keyframe_points.remove(key)
+        fcu.update()
+    return values
+
 def get_fcu_inbetweens(bone, frame, fcu_inbetweens, inbetweens):
     obj = bone.id_data
     
@@ -217,12 +263,17 @@ def get_fcu_inbetweens(bone, frame, fcu_inbetweens, inbetweens):
     transforms = ['location', rot_channel, 'scale']
 
     fcurves = animdata.assigned_fcurves(obj)
+    #On a frame between the keys the values are only sampled. In a layer they have to be the values of a key
+    blended = frame in inbetweens and animdata.keys_are_blended(obj)
         
     #insert keyframe only to channels that are not excluded
     location, rotation, scale = bone.matrix_basis.decompose()
     for transform in transforms:
         path =  bone.path_from_id() + '.' + transform if obj.mode == 'POSE' else transform
         length = len(getattr(bone, transform))
+        if blended:
+            curves = [fcurves.find(data_path = path, index = i) for i in range(length)]
+            blended_values = keyed_values(bone, transform, [fcu for fcu in curves if fcu and not fcu.lock], frame)
         for i in range(length):
             fcu = fcurves.find(data_path = path, index = i)
             if not fcu:
@@ -234,7 +285,9 @@ def get_fcu_inbetweens(bone, frame, fcu_inbetweens, inbetweens):
                 fcu_inbetweens[fcu] = None
                 continue
             
-            if 'rotation' in transform:
+            if blended:
+                coords = {i : blended_values[fcu]}
+            elif 'rotation' in transform:
                 if transform == 'rotation_euler':
                     coords = bone.matrix_basis.to_euler(bone.rotation_mode)
                 else:
@@ -255,7 +308,9 @@ def add_inbetween_key(self, context):
     if obj is None:
         self['inbetweener'] = 0.0
         return
-    frame = context.scene.frame_current
+    #The keys of a strip that is edited in tweak mode are stored on other frames than they are played on
+    time = animdata.time_map(obj, animdata.assigned_action(obj))
+    frame = round(time.to_keys(context.scene.frame_current), 3)
     if obj.mode == 'POSE':
         paths = [bone.path_from_id() for bone in context.selected_pose_bones or []]
 
@@ -281,6 +336,9 @@ def add_inbetween_key(self, context):
             
         if value_before is None or value_after is None:
             continue
+        if time.rate < 0:
+            #a reversed strip plays its keys backwards, the key before the current frame is the one stored after it
+            value_before, value_after = value_after, value_before
         value = value_before + (value_after - value_before) * (self.inbetweener + 1)*0.5
         if index_on_frame is None:
             fcu.keyframe_points.insert(frame, value)

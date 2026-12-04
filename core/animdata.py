@@ -134,6 +134,74 @@ def group_fcurve(owner, fcurve, group_name):
     return group
 
 
+class TimeMap:
+    """How an owner plays the keys of an action in time.
+
+    A key of an action that sits in an NLA strip is played on the scene frame
+    ``start + rate * key time``: the strip can be moved, scaled and reversed.
+    For an action that is played as it is, both times are the same."""
+
+    __slots__ = ("start", "rate")
+
+    def __init__(self, start=0.0, rate=1.0):
+        self.start = start
+        self.rate = rate
+
+    @property
+    def same(self):
+        return self.start == 0.0 and self.rate == 1.0
+
+    def to_scene(self, key_time):
+        """The scene frame on which the key at ``key_time`` is played."""
+        return key_time if self.same else self.start + self.rate * key_time
+
+    def to_keys(self, scene_time):
+        """Where in the action the scene frame ``scene_time`` is stored."""
+        return scene_time if self.same else (scene_time - self.start) / self.rate
+
+
+SAME_TIME = TimeMap()
+
+
+def _time_map(start, rate):
+    if abs(rate) < 1e-6 or (abs(start) < 1e-6 and abs(rate - 1.0) < 1e-6):
+        return SAME_TIME
+    return TimeMap(start, rate)
+
+
+def time_map(owner, action):
+    """How ``owner`` plays the keys of ``action`` in time, as a TimeMap.
+
+    The assigned action is played as it is, unless a strip is being edited in
+    tweak mode: then it is the action of that strip, and Blender tells where
+    its keys are played. Any other action is looked up in the owner's strips."""
+    anim_data = getattr(owner, "animation_data", None)
+    if anim_data is None or action is None:
+        return SAME_TIME
+    if anim_data.action == action:
+        if not anim_data.use_tweak_mode:
+            return SAME_TIME
+        start = anim_data.nla_tweak_strip_time_to_scene(0.0)
+        return _time_map(start, anim_data.nla_tweak_strip_time_to_scene(1.0) - start)
+    for track in anim_data.nla_tracks:
+        for strip in track.strips:
+            if strip.action == action:
+                rate = -strip.scale if strip.use_reverse else strip.scale
+                edge = strip.frame_end if strip.use_reverse else strip.frame_start
+                return _time_map(edge - rate * strip.action_frame_start, rate)
+    return SAME_TIME
+
+
+def keys_are_blended(owner):
+    """True when a key of the assigned action can differ from the value of the
+    property it animates: the owner has NLA strips, and Blender blends the
+    action with what they play."""
+    anim_data = getattr(owner, "animation_data", None)
+    if anim_data is None or not anim_data.use_nla:
+        return False
+    return any(len(track.strips) for track in anim_data.nla_tracks)
+
+
 def remove_unused_slots(action):
     """Remove the slots of ``action`` that no data-block uses."""
     if action is None:

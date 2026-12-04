@@ -152,49 +152,63 @@ def add_inbetweens(smartframes):
     # all_frames = sorted(self.frames + self.inbetweens)
     return inbetweens
 
-def set_auto_handles(fcurves, frame_range):
+def set_auto_handles(fcurves, frame_range, time = None):
+    '''frame_range holds scene frames. time tells where the keys are played, when that is not where they are stored'''
 
     for fcu in fcurves:
         for keyframe in fcu.keyframe_points:
-            if keyframe.co[0] in frame_range:
+            frame = keyframe.co[0] if time is None or time.same else round(time.to_scene(keyframe.co[0]), 2)
+            if frame in frame_range:
                 keyframe.handle_right_type = 'AUTO'
                 keyframe.handle_left_type = 'AUTO'
         fcu.update()
 
-def add_interpolations(fcurves, fcu_inbetweens, frames = None):
-    
-    inbetweens = sorted(set([frame for inbetweens in fcu_inbetweens.values() for frame in inbetweens.keys()]))
-    
-    #turn inbetween keyframes values to handles
+def add_interpolations(fcurves, fcu_inbetweens, frames = None, time = None):
+    '''Turn the values that were sampled between the keys into handles.
+
+    fcu_inbetweens holds for an F-curve the values on the frames a third and two thirds into the gaps
+    between its keys (it may hold other frames as well). A gap that lacks one of the two keeps its handles.
+    frames limits the work to the gaps that start on one of these frames.
+    time tells where the keys are played, when that is not where they are stored: frames and the frames
+    of fcu_inbetweens are frames of the scene'''
+
+    if time is None:
+        time = animdata.SAME_TIME
+
     for fcu in fcurves:
+        samples = fcu_inbetweens.get(fcu)
+        if not samples:
+            continue
         fcu.update()
-        #the index for the inbetweens
-        P1index = 0
-        P2index = 1
         keys = fcu.keyframe_points
-        
-        for i, key in enumerate(keys[:-1]):# or inbetweens[P1index] is None:
+
+        for i in range(len(keys) - 1):
+            #the gap between the two keys as it is played. A reversed strip plays the second key first
+            played = round(time.to_scene(keys[i].co[0]), 2)
+            next_played = round(time.to_scene(keys[i+1].co[0]), 2)
+            gap_start, gap_end = min(played, next_played), max(played, next_played)
             if frames:
-                if round(key.co[0], 2) not in frames:
+                if gap_start not in frames:
                     continue
 
-            if round(keys[i+1].co[0], 2) - round(keys[i].co[0], 2) <= 1:
+            if gap_end - gap_start <= 1:
                 keys[i].handle_right_type = 'AUTO'
                 keys[i+1].handle_left_type = 'AUTO'
                 fcu.update() 
                 continue
             
-            if key.interpolation != 'BEZIER':
-                P1index += 2
-                P2index += 2
+            if keys[i].interpolation != 'BEZIER':
+                continue
+
+            #the same frames that add_inbetweens made
+            first = samples.get(round(gap_start + (gap_end - gap_start)*1/3, 2))
+            second = samples.get(round(gap_start + (gap_end - gap_start)*2/3, 2))
+            if first is None or second is None:
                 continue
             
             P0 = keys[i].co[1]
             P3 = keys[i+1].co[1]
-            
-
-            P1 = fcu_inbetweens[fcu][inbetweens[P1index]]
-            P2 = fcu_inbetweens[fcu][inbetweens[P2index]]
+            P1, P2 = (first, second) if played <= next_played else (second, first)
                         
             cp1 = (1/6)*( -5*P0 + 18*P1 - 9*P2 + 2*P3)
             cp2 = (1/6)*(  2*P0 -  9*P1 +18*P2 - 5*P3)
@@ -205,11 +219,10 @@ def add_interpolations(fcurves, fcu_inbetweens, frames = None):
             keys[i+1].handle_right_type = 'FREE'
             keys[i+1].handle_left_type = 'FREE'
 
-            keys[i].handle_right = [inbetweens[P1index], cp1]
-            keys[i+1].handle_left = [inbetweens[P2index], cp2]
-            #iterate through the inbetween smartkeys
-            P1index += 2
-            P2index += 2
+            #handles on a third of the gap make the curve a plain cubic over time, which is what was fitted
+            key_gap = keys[i+1].co[0] - keys[i].co[0]
+            keys[i].handle_right = [keys[i].co[0] + key_gap / 3, cp1]
+            keys[i+1].handle_left = [keys[i].co[0] + key_gap * 2 / 3, cp2]
 
         fcu.update()
 
