@@ -592,6 +592,13 @@ class TempIK(SetupOperator, bpy.types.Operator):
                 smartbake_to_ik(context, session.selected, chain, self.smartbake)
             #remove the constraints from the temp ctrls
             constraints_clear(set(chain.ctrls_to_bake + chain.ctrls))
+            #the IK turns the bones between, only their scale was baked: they start from their rest pose again
+            for ctrl in chain.ctrls:
+                if ctrl not in chain.ctrls_to_bake:
+                    ctrl.location.zero()
+                    ctrl.rotation_euler.zero()
+                    ctrl.rotation_quaternion.identity()
+                    ctrl.rotation_axis_angle = (0.0, 0.0, 1.0, 0.0)
 
         custom_range_switch(context.scene, action, session.rig)
 

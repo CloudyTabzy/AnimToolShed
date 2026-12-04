@@ -154,6 +154,9 @@ def smartbake_to_ik(context, posebones, chain, sb):
     scene = context.scene
     frame_current = scene.frame_current
     ctrls = chain.ctrls_to_bake
+    #the IK turns the bones of the chain between the base and the IK control, it does not scale them: their scale
+    #is baked from the original bones, or a scale that is animated would stay at the value of the first frame
+    scale_only = [ctrl for ctrl in chain.ctrls if ctrl not in ctrls]
     smartfcus = dict()
     smartframes = set()
     bone_path_ids = [bone.path_from_id() for bone in posebones if bone.btc.setup_id]
@@ -177,11 +180,19 @@ def smartbake_to_ik(context, posebones, chain, sb):
             if action is None:
                 continue
             fcurves = animdata.fcurves_of(obj, action)
+            timed = False
             for fcu in fcurves:
                 #check if the fcurve is in the original bones
                 path = fcu.data_path.split('"].')[0] + ('"]')
                 if path not in bone_path_ids:
                     continue
+                if not timed:
+                    #as in smartfcu.update_frames: where a strip fades in or out every frame is baked, and a strip
+                    #that repeats its action jumps from its end back to its start, so the frame before each new cycle
+                    #is baked
+                    smartframes.update(animdata.fading_frames(obj))
+                    smartframes.update(round(start - 1, 2) for start in animdata.time_map(obj, action).cycle_starts())
+                    timed = True
                 #the frames on which the keys are played, which is not where they are stored for an action in a moved strip
                 smartframes.update(key_frames(fcu, obj))
                 frame_start, frame_end = get_framerange(fcu, obj)
@@ -189,19 +200,27 @@ def smartbake_to_ik(context, posebones, chain, sb):
                 frames_end.append(frame_end)
                 if scene.btc.bake_range_type != 'KEYFRAMES':
                     smartframes.update([frame_start, frame_end])
-                
+
+    if not frames_start:
+        #the bones of the chain have no keys of their own and move with their parents: as in the other bakes every
+        #frame of the scene's range is baked, otherwise the controls would hold the pose of the current frame
+        frame_start, frame_end = get_framerange(None, chain.org_bones[0].id_data)
+        frames_start.append(frame_start)
+        frames_end.append(frame_end)
+        smartframes.update(range(frame_start, frame_end))
+
     smartframes = sorted([round(frame, 2) for frame in smartframes 
                           if min(frames_start) <= frame < max(frames_end)])
     if not sb and smartframes:
         smartframes = [frame for frame in range(int(min(smartframes)), int(max(smartframes))+1)]
     
     #create the fcurves and add them to smartfcurves
-    for ctrl in ctrls:
+    for ctrl in list(ctrls) + scale_only:
         ctrl_action = ctrl.id_data.animation_data.action
         path = ctrl.path_from_id()
         rot = anim_tools.rot_mode_to_channel(ctrl.rotation_mode)
 
-        for transform in ['location', rot, 'scale']:
+        for transform in (['scale'] if ctrl in scale_only else ['location', rot, 'scale']):
             #add the array length, depends on the transform
             array_len = 4 if transform in ['rotation_quaternion', 'rotation_axis_angle'] else 3
             for array_index in range(array_len):
@@ -223,7 +242,10 @@ def smartbake_to_ik(context, posebones, chain, sb):
                 smartfcurve.add_interpolations()
                 smartfcus.update({(fcu.data_path, fcu.array_index) : smartfcurve})
 
-    smartbake_write_keyframes(scene, smartframes, smartfcus, chain, bake_ctrls = True)
+    #every curve is baked on its keys and on the two frames inside each gap that its handles are fitted to, as in
+    #the other bakes: with the keys alone the gaps were not fitted
+    frames = sorted(set(smartframes).union(*(smartfcurve.all_frames for smartfcurve in smartfcus.values())))
+    smartbake_write_keyframes(scene, frames, smartfcus, chain, bake_ctrls = True)
      
     add_interpolations(smartfcus)
     scene.frame_set(frame_current)

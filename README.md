@@ -116,6 +116,10 @@ Version 0.2.0, December 2026:
     whose pose stays as it is no longer waits for a scene update.
   - Smart Bake fits the curve after a key that came from another layer or
     from the controller.
+  - Temp IK keeps the motion of a chain whose bones have an animated scale,
+    or no keys of their own while their parent moves. With Smart Bake its
+    controllers are fitted between the keys like the other setups, and follow
+    a strip that repeats or fades.
   - "WorldSpace Empties" is greyed out in object mode, where it raised an
     error.
 - NLA
