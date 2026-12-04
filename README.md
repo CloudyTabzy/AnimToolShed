@@ -6,8 +6,9 @@ inbetween and mirror blending, share keyframes, relative cursor pivot, markers
 retimer, rotation mode conversion, isolate pose mode, editable motion paths,
 and the optional Multikey and Rigger Toolbox extras.
 
-Version 0.2.0. Needs **Blender 5.0 or newer**; it is developed and tested on
-Blender 5.2 LTS. For older Blender versions use the original AnimToolBox.
+Version 0.2.0. Needs **Blender 5.0 or newer**; it is developed on Blender 5.2
+LTS and tested on 5.0, 5.1 and 5.2. For older Blender versions use the
+original AnimToolBox.
 
 ## Credits
 
@@ -62,7 +63,8 @@ animtoolbox/
     keymaps.py             keyboard shortcuts
     extras.py              optional features switched on from the preferences
     core/                  helpers without a user interface
-        animdata.py            actions, slots and their F-curves
+        animdata.py            actions, slots and their F-curves, NLA time
+        library.py             linked data that must not be changed
         selection.py           selection order
         idprops.py             reading values back from custom properties
     operators/             the tools, one module or package for each feature area
@@ -94,9 +96,10 @@ for each feature (`temp_ctrls/state.py`, `anim_tools/relative_cursor.py`,
 
 Version 0.2.0, December 2026:
 
-- Blender 5.0 is the minimum version. The tools broken by the changes in
-  Blender 5.0 (actions with slots, bone selection moved to pose bones, markers
-  without custom properties) work again.
+- Blender 5.0 is the minimum version; tested on 5.0.1, 5.1.2 and 5.2.2. The
+  tools broken by the changes in Blender 5.0 (actions with slots, bone
+  selection moved to pose bones, markers without custom properties) work
+  again.
 - The add-on can be installed as an extension.
 - Temp Ctrls
   - The four setups run from a script and from "Adjust Last Operation".
@@ -106,6 +109,26 @@ Version 0.2.0, December 2026:
   - Bones that have a constraint of their own (also together with a Child Of)
     come back with their motion unchanged.
   - Baking is about two to six times faster on a 40 bone rig.
+  - Smart Bake fits the curve after a key that came from another layer or
+    from the controller.
+  - "WorldSpace Empties" is greyed out in object mode, where it raised an
+    error.
+- NLA
+  - Temp Ctrls, paste matrix, the inbetweener, the keyframe offset, share
+    keyframes, convert rotation mode, the motion path and Multikey work on a
+    strip that is edited in tweak mode, also when the strip is moved, scaled
+    or reversed, and on an action on top of strips in every blend mode.
+  - "Paste to Selected Keyframes" holds the pose between the keys.
+- Linked rigs
+  - Every tool works on a library override like on a local rig.
+  - A Temp Ctrls setup on a library override is kept when the file is saved
+    and opened again, also when the rig file was made without the add-on.
+    Before, the bake back left the constraints and the controllers behind.
+  - A rig that is only linked, and an action that is linked, are left alone:
+    the buttons are greyed out and their tooltip says why. Blender does not
+    save changes to linked data.
+  - The Rigger Toolbox is greyed out on an override, because the armature of
+    an override stays linked.
 - Copy and paste matrix
   - Pasting to a bone or an object with constraints ends at the copied matrix
     whenever the constraints allow it, also when the rig is not at the world
@@ -119,6 +142,12 @@ Version 0.2.0, December 2026:
   over a long path is about eight times faster.
 - Relative cursor: switching it off, or disabling the add-on, removes its
   handlers and gives the pivot point back.
+- Multikey
+  - A selected key gets the difference once, also when the key on the current
+    frame is not selected.
+  - It works on a channel that is at its default value, on a pose that is put
+    back to zero, and on an armature in object mode.
+  - The sliders skip objects without animation.
 - `eval()` on stored strings was replaced by literal parsing.
 - `anim_tools.py`, `temp_ctrls.py` and `motion_path.py` became packages.
 
