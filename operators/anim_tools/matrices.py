@@ -19,10 +19,13 @@
 
 """Copy and paste of world and relative matrices, on one frame or baked over a range."""
 
+import contextlib
+import math
 import bpy
 from mathutils import Matrix, Quaternion, Vector
 from ...core import animdata
 from ...core import library
+from ...core import lookup
 from .common import notification_invoke, update_notification
 from .filters import filter_matrix_properties
 from .rotations import add_inbetweens, add_interpolations, compatible_rotation, set_auto_handles
@@ -186,6 +189,12 @@ class PasteMatrix(bpy.types.Operator):
         return context.object is not None and library.poll(cls, context)
     
     def execute(self, context):
+        with unreached.collecting():
+            result = self.paste(context)
+        unreached.report(self, ("the copied pose", "the copied pose"))
+        return result
+
+    def paste(self, context):
         matrix = clipboard.world
         if matrix is None:
             self.report({'INFO'}, 'Copy a matrix first')
@@ -363,9 +372,89 @@ CONSTRAINT_ROUNDS = 16
 CONSTRAINT_TOLERANCE = 1e-5
 CONSTRAINT_MAX_GAIN = 12.0
 
+#How far a bone or object may stay from its matrix before the tool tells the user (largest value of the matrices)
+CONSTRAINT_REPORT_DIFFERENCE = 1e-3
+#How many names a report lists
+CONSTRAINT_REPORT_NAMES = 5
+
 def matrix_difference(matrix_a, matrix_b):
     '''The largest difference between two values of the matrices'''
     return max(abs(a - b) for row_a, row_b in zip(matrix_a, matrix_b) for a, b in zip(row_a, row_b))
+
+class UnreachedMatrices:
+    '''The bones and objects that their constraints kept away from the matrix a tool gave them.
+
+    A tool runs inside collecting() and calls report() afterwards, which shows one warning: which items, on how
+    many frames, and how far off they stayed at most. Nothing is recorded outside collecting().'''
+
+    def __init__(self):
+        self.depth = 0
+        #{item key (core/lookup.py): [scene frames, largest distance, largest angle in degrees]}
+        self.items = dict()
+        #what the last report() said, None when everything was reached
+        self.last_message = None
+
+    @contextlib.contextmanager
+    def collecting(self):
+        if not self.depth:
+            self.items.clear()
+            self.last_message = None
+        self.depth += 1
+        try:
+            yield self
+        finally:
+            self.depth -= 1
+
+    def add(self, item, reached, target):
+        '''Note that the item ended at the matrix reached instead of the target, on the current frame'''
+        if not self.depth or matrix_difference(reached, target) < CONSTRAINT_REPORT_DIFFERENCE:
+            return
+        entry = self.items.setdefault(lookup.item_key(item), [set(), 0.0, 0.0])
+        entry[0].add(round(bpy.context.scene.frame_current_final, 2))
+        entry[1] = max(entry[1], (reached.to_translation() - target.to_translation()).length)
+        angle = reached.to_quaternion().rotation_difference(target.to_quaternion()).angle
+        entry[2] = max(entry[2], math.degrees(min(angle, 2 * math.pi - angle)))
+
+    def message(self, what):
+        '''The warning for the items noted, or None. what: (for one item, for more), such as
+        ("its baked pose", "their baked pose")'''
+        if not self.items:
+            return None
+        keys = sorted(self.items, key = lambda key: (key[0][0], key[0][1] or '', key[1] or ''))
+        several_objects = len({key[0] for key in keys}) > 1
+        names = []
+        for (object_name, _), bone_name in keys:
+            if bone_name is None:
+                names.append(object_name)
+            else:
+                names.append('%s: %s' % (object_name, bone_name) if several_objects else bone_name)
+        listed = ', '.join(names[:CONSTRAINT_REPORT_NAMES])
+        if len(names) > CONSTRAINT_REPORT_NAMES:
+            listed += ' and %d more' % (len(names) - CONSTRAINT_REPORT_NAMES)
+        bones = sum(1 for key in keys if key[1] is not None)
+        kind = 'bone' if bones == len(keys) else 'object' if not bones else 'item'
+        count = len(keys)
+        frames = set().union(*(entry[0] for entry in self.items.values()))
+        distance = max(entry[1] for entry in self.items.values())
+        angle = max(entry[2] for entry in self.items.values())
+        off = []
+        if distance >= CONSTRAINT_REPORT_DIFFERENCE:
+            off.append('%.3g units' % distance)
+        if angle >= 0.05:
+            off.append('%.3g degrees' % angle)
+        return 'Constraints kept %d %s%s from %s%s: %s (%s)' % (
+            count, kind, '' if count == 1 else 's', what[0] if count == 1 else what[1],
+            ' on %d frames' % len(frames) if len(frames) > 1 else '', listed,
+            'up to %s off' % ' and '.join(off) if off else 'off in scale')
+
+    def report(self, operator, what):
+        '''Show the warning of message() on the operator. Returns it, or None'''
+        self.last_message = self.message(what)
+        if self.last_message:
+            operator.report({'WARNING'}, self.last_message)
+        return self.last_message
+
+unreached = UnreachedMatrices()
 
 class CorrectionGain:
     '''How much larger the corrections of one channel have to be made.
@@ -462,11 +551,13 @@ def settle_constrained_matrix(context, bone, matrix_attr, target, given_for = No
     else:
         #out of rounds: is the last correction the closest one?
         if matrix_difference(getattr(bone, matrix_attr), target) < best_difference:
+            unreached.add(bone, getattr(bone, matrix_attr).copy(), target)
             return
 
     if given is not best_given and best_given is not None:
         setattr(bone, matrix_attr, best_given)
         context.view_layer.update()
+    unreached.add(bone, getattr(bone, matrix_attr).copy(), target)
 
 def reverse_childof_constraint(source, matrix_source, constrained = None):
     
@@ -593,6 +684,12 @@ class PasteRelativeMatrix(bpy.types.Operator):
         return context.object is not None and library.poll(cls, context)
     
     def execute(self, context):
+        with unreached.collecting():
+            result = self.paste(context)
+        unreached.report(self, ("the pasted pose", "the pasted pose"))
+        return result
+
+    def paste(self, context):
         obj = context.object
         scene = context.scene
         frame_current = scene.frame_current

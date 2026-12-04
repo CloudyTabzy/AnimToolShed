@@ -139,6 +139,9 @@ Version 0.2.0, December 2026:
     whenever the constraints allow it, also when the rig is not at the world
     origin.
   - What was copied survives an undo and a change of scene.
+  - When constraints keep a bone or an object from the pasted pose, a warning
+    names it and says how far off it stayed. Temp Ctrls warn the same way when
+    a bone could not follow its controller during the bake back.
 - Inbetween sliders no longer write keys that are not numbers. The world
   space inbetween works on a frame before the first key or after the last,
   and with an object without animation selected; it raised an error there,

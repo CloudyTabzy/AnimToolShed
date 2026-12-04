@@ -23,6 +23,7 @@ import bpy
 from mathutils import Matrix
 import math
 import mathutils
+from .. import anim_tools
 from ...core import library
 from ...core import quiet
 from .state import session
@@ -67,7 +68,10 @@ class SetupOperator:
             if result is not None:
                 return result
         try:
-            return self.finish(context)
+            with anim_tools.unreached.collecting():
+                result = self.finish(context)
+            anim_tools.unreached.report(self, ("its baked pose", "their baked pose"))
+            return result
         finally:
             session.clear()
 

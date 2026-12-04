@@ -31,7 +31,7 @@ from .matrices import (
     CopyMatrix, CopyRelativeMatrix, PasteMatrix, PasteRelativeMatrix, bake_frame_end_limit,
     bake_frame_start_limit, bake_range_type, clipboard, copy_paste_relative_update,
     copy_paste_world_update, paste_bone_matrix, paste_bones_matrices, reorder_bones_matrices,
-    reverse_childof_constraint,
+    reverse_childof_constraint, unreached,
 )
 from .keyframes import (
     ApplyKeyframesOffset, Keyframe_Offset, SelectKeyframesOffset, ShareKeys, add_inbetween_key,
@@ -49,7 +49,7 @@ __all__ = (
     "filter_draw_ui", "filter_name_update", "filter_properties", "keyed_values",
     "keyframes_offset_slider",
     "paste_bone_matrix", "paste_bones_matrices", "redraw_areas", "reorder_bones_matrices",
-    "reverse_childof_constraint", "rot_mode_to_channel",
+    "reverse_childof_constraint", "rot_mode_to_channel", "unreached",
 )
 
 classes = (ApplyKeyframesOffset, SelectKeyframesOffset, CopyMatrix, PasteMatrix, CopyRelativeMatrix, PasteRelativeMatrix, FilterUI,  

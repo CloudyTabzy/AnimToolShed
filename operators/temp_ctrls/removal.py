@@ -20,6 +20,7 @@
 """Bake the animation back to the original bones and remove the controllers."""
 
 import bpy
+from .. import anim_tools
 from ...addon import ADDON_PACKAGE
 from ...core import animdata
 from .registry import (
@@ -41,6 +42,12 @@ class BakeTempCtrls(bpy.types.Operator):
     bl_options = {'REGISTER', 'UNDO'}
 
     def execute(self, context):
+        with anim_tools.unreached.collecting():
+            result = self.bake_back(context)
+        anim_tools.unreached.report(self, ("its controller's pose", "their controllers' pose"))
+        return result
+
+    def bake_back(self, context):
         self.report({'INFO'}, 'Baked Temp Ctrls')
         scene = context.scene
         ids = get_bone_ids(context)
