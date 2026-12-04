@@ -16,7 +16,11 @@
 # Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301, USA.
 #
 # ***** END GPL LICENCE BLOCK *****
-        
+
+"""Multikey, switched on in the preferences: the change of the current pose is added to every selected
+key as the difference between the pose and the animation on the current frame, and two sliders scale
+the selected keys of each F-curve around their average or add random values to them."""
+
 import bpy
 import random
 from . import anim_tools
@@ -36,6 +40,8 @@ def apply_handles(key, handle_r, handle_l):
     key.handle_left[1] = key.co[1] + handle_l
 
 def selected_bones_filter(obj, fcu_data_path):
+    '''True when an F-curve is skipped: "Selected Bones" is on and the F-curve belongs to a bone that is not
+    selected. The callers ask only in pose mode'''
     if not bpy.context.window_manager.atb_ui.multikey.selectedbones:
         return False
     if obj.mode != 'POSE':
@@ -47,6 +53,7 @@ def selected_bones_filter(obj, fcu_data_path):
         return True
 
 def add_value(key, value):
+    '''Add the value to a selected key, and move its handles with it'''
     if key.select_control_point:
         #store handle values in relative to the keyframe value
         handle_r, handle_l = store_handles(key)              

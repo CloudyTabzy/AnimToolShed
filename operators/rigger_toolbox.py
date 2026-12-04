@@ -17,6 +17,16 @@
 #
 # ***** END GPL LICENCE BLOCK *****
 
+"""Rigger Toolbox, switched on in the preferences:
+
+- Bbone widgets: for each selected bone a head and a tail widget bone, whose location, roll and scale
+  drive the curve, ease, roll and scale of the bendy bone, under a parent that gets a copy of the bone's
+  constraints.
+- Chain controls: a parent control at the head and a target control at the tail of each selected bone;
+  the bone becomes a child of the first and stretches to the second.
+- Merge Rigs: joins the selected armatures into the active one. A bone the active rig has too is removed
+  from the others, and their children and constraints that used it use the active rig's bone."""
+
 import bpy
 from mathutils import Matrix, Vector
 from math import radians
@@ -51,7 +61,8 @@ def draw_wgt(boneLength, bone):
     return obj
 
 def add_driver(obj, posebone, control, target, path, multiply = ''):
-    
+    '''Drive a property of the bone (target, or (target, index)) with a property of the control bone;
+    multiply is added to the expression'''
     if isinstance(target, tuple):
         attr = posebone.driver_add(target[0], target[1])
     else:
@@ -67,6 +78,7 @@ def add_driver(obj, posebone, control, target, path, multiply = ''):
     attr.driver.expression = var.name + multiply
 
 def dup_values(source, target):
+    '''Copy the parent and the plain values (numbers, strings, vectors, matrices, objects) from source to target'''
     if hasattr(source, 'parent'):
         target.parent = source.parent
     for prop in dir(source):
@@ -99,6 +111,8 @@ def add_vis_bone_con(obj, bone_vis_name, bone_wgt_name):
     return bone_vis  
 
 class target:
+    '''The target control of a bone, at its tail. Controls are compared by position, so a target and a
+    parent at the same point are one control'''
     def __init__(self, bone):
         self.name = bone.name
         self.point = tuple(bone.tail)
@@ -116,6 +130,7 @@ class target:
         return self.point == other.point
     
 class parent:
+    '''The parent control of a bone, at its head'''
     def __init__(self, bone):
         self.name = bone.name
         self.point = tuple(bone.head)
@@ -133,6 +148,7 @@ class parent:
         return self.point == other.point
     
 class constraint_dup:
+    '''A constraint that Merge Rigs points at the active rig after the join: its bone, name and subtarget'''
     def __init__(self, bone, con):
         self.name = con.name
         self.target = con.target
@@ -153,13 +169,14 @@ def bone_orientation(source, target, value):
     source.align_roll(target.vector)
 
 def find_ctrl(bone, controls):
+    '''The name of the control at the same point as the bone, also stored on it'''
     i = list(controls).index(bone)
     bone.ctrl = list(controls)[i].ctrl
     
     return bone.ctrl
     
 def add_controlers(self, obj, parents, targets):
-    
+    '''Create the edit bones of the chain controls, and parent the bones and the controls'''
     controls = set(parents + targets)
     
     #create hierarchy
@@ -213,6 +230,7 @@ def add_controlers(self, obj, parents, targets):
     return controls
 
 def pose_bbone_setup(bone, posebone):
+    '''Give a widget bone its sphere shape, and leave it only the rotation around Y'''
     #add the custom shape to the widget bones
     custom_shape = draw_wgt(bone['length'], posebone)
     posebone.custom_shape = custom_shape

@@ -17,6 +17,10 @@
 #
 # ***** END GPL LICENCE BLOCK *****
 
+"""Display tools: the hotkeys that change the size of the transform gizmo, Isolate Pose Mode (the other
+armatures are hidden while one is in pose mode), and the switch that shows the hidden bone collections
+with animated bones."""
+
 import bpy
 
 from ..core import animdata
@@ -44,6 +48,7 @@ class GizmoSizeDown(bpy.types.Operator):
 ########################################################################################################################
 
 def clear_isolate_pose_mode(scene):
+    '''Show the armatures that Isolate Pose Mode hid, and forget them'''
     if not len(scene.animtoolbox.isolated):
         return
     for obj in scene.animtoolbox.isolated:
@@ -54,6 +59,8 @@ def clear_isolate_pose_mode(scene):
     scene.animtoolbox.active_obj = None
     
 def isolate_pose_mode(scene):
+    '''The depsgraph handler of Isolate Pose Mode: when the active object enters pose mode, hide the visible
+    armatures that are not in pose mode, and show them again when it leaves pose mode'''
     context = bpy.context
     #return when going out of isolate pose or when active object is not in pose mode
     active = context.active_object
