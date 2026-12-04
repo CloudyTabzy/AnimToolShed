@@ -20,7 +20,7 @@
 """Copy and paste of world and relative matrices, on one frame or baked over a range."""
 
 import bpy
-from mathutils import Matrix
+from mathutils import Matrix, Quaternion, Vector
 from ...core import animdata
 from .common import notification_invoke, update_notification
 from .filters import filter_matrix_properties
@@ -220,6 +220,7 @@ class PasteMatrix(bpy.types.Operator):
                 if obj.mode == 'POSE':
                     #first get all the bones and matrices before writing back
                     bones_matrices = dict()
+                    goals = dict()
                     for bone in context.selected_pose_bones:
                         if bone.id_data != obj:
                             continue
@@ -228,6 +229,7 @@ class PasteMatrix(bpy.types.Operator):
                             matrix_copied = matrix
                         
                         matrix_copied = obj.matrix_world.inverted() @ matrix_copied
+                        goals[bone] = matrix_copied
                         #Store the matrices for each bone that will use it
                         matrix_copied = reverse_childof_constraint(bone, matrix_copied, constrained)
                         
@@ -237,7 +239,7 @@ class PasteMatrix(bpy.types.Operator):
                     #Reordering the bones, so that we apply first the matrix offset to the constrained bones
                     bones_matrices = reorder_bones_matrices(bones_matrices, constrained)
 
-                    paste_bones_matrices(bones_matrices, constrained)
+                    paste_bones_matrices(bones_matrices, constrained, goals = goals)
 
                     #adding the keyframes
                     for bone in bones_matrices.keys():
@@ -247,14 +249,7 @@ class PasteMatrix(bpy.types.Operator):
                     target = obj
                     #drivers, constraints = rec_drivers_constraints(target)
                     matrix_copied = reverse_childof_constraint(target, matrix, constrained)
-                    if target not in constrained:
-                        matrix_copied = filter_matrix_properties(context, target.matrix_world, matrix_copied)
-                    target.matrix_world = matrix_copied
-                    
-                    if target in constrained:
-                        context.view_layer.update()
-                        matrix_copied = reverse_constraint_offset(target.matrix_world, matrix_copied)
-                        target.matrix_world = filter_matrix_properties(context, target.matrix_world, matrix_copied)
+                    paste_bone_matrix(target, matrix_copied, constrained, goal = matrix)
                     
                     paste_keyframes_get_inbetweens(scene, target, inbetweens, frame, frame_range, fcu_inbetweens, locked_fcus, bones_prevrot)
             
@@ -360,24 +355,116 @@ def paste_keyframes_get_inbetweens(scene, target, inbetweens, frame, frame_range
         if len(frame_range) > 1:
             fcu_inbetweens = get_fcu_inbetweens(target, frame, fcu_inbetweens, inbetweens)
 
-def reverse_bone_constraints(context, bone, matrix_copied):
+#How often the matrix of a constrained bone is corrected at most, how close is close enough,
+#and how many times over a correction is applied at most
+CONSTRAINT_ROUNDS = 16
+CONSTRAINT_TOLERANCE = 1e-5
+CONSTRAINT_MAX_GAIN = 12.0
 
-    matrix_copied = reverse_constraint_offset(bone.matrix, matrix_copied)
+def matrix_difference(matrix_a, matrix_b):
+    '''The largest difference between two values of the matrices'''
+    return max(abs(a - b) for row_a, row_b in zip(matrix_a, matrix_b) for a, b in zip(row_a, row_b))
 
-    matrix_copied = filter_matrix_properties(context, bone.matrix, matrix_copied)
+class CorrectionGain:
+    '''How much larger the corrections of one channel have to be made.
 
-    matrix = bone.id_data.matrix_world.inverted() @ matrix_copied
+    A constraint that blends towards its own target only lets a part of a correction through.
+    That part is measured from how much the last correction helped.'''
 
-    return matrix
+    def __init__(self):
+        self.gain = 1.0
+        self.previous = None
+        self.trusted = True
 
-def reverse_constraint_offset(item_matrix, matrix_copied):
-    '''adding the offset of all the bones 
-    that have constraints that are not child of'''
-    
-    con_offset = item_matrix.inverted() @ matrix_copied
-    matrix_copied = item_matrix @ con_offset @ con_offset
+    def next(self, missing):
+        '''missing: how far the channel still is from the target. Returns the gain for the next correction'''
+        if self.trusted and self.previous is not None and self.previous > CONSTRAINT_TOLERANCE:
+            passed = (1 - missing / self.previous) / self.gain
+            if passed <= 0:
+                self.gain = 1.0
+            else:
+                self.gain = min(max(1 / passed, 1.0), CONSTRAINT_MAX_GAIN)
+        self.previous = missing
+        return self.gain if self.trusted else 1.0
 
-    return matrix_copied
+    def distrust(self):
+        self.gain, self.trusted = 1.0, False
+
+def settle_constrained_matrix(context, bone, matrix_attr, target, given_for = None):
+    '''Correct the matrix that was just given to a bone with constraints, until the bone ends up at the target.
+
+    The constraints move the bone away from the matrix it was given. What is missing in location, rotation
+    and scale is added and the result is evaluated again. That is exact at once for a constraint that adds
+    a fixed offset. For a constraint that blends, the corrections are made as much larger as the blend
+    takes away. When the target cannot be reached, behind a limit or a constraint at full influence, the
+    bone keeps the matrix that came closest.
+
+    given_for: for a bone that also has Child Of constraints, the function that turns the matrix the bone
+    should end up with into the matrix that is handed to it.'''
+    if given_for is None:
+        given_for = lambda matrix: matrix
+    target_location, target_rotation, target_scale = target.decompose()
+    wanted = target.copy()
+    given = None
+    best_difference, best_wanted, best_given = None, wanted, None
+    gains = CorrectionGain(), CorrectionGain(), CorrectionGain()
+    enlarged = False
+
+    for _ in range(CONSTRAINT_ROUNDS):
+        reached = getattr(bone, matrix_attr).copy()
+        difference = matrix_difference(reached, target)
+        if best_difference is None or difference < best_difference - 1e-9:
+            best_difference, best_wanted, best_given = difference, wanted, given
+        elif enlarged:
+            #The larger correction made it worse, these constraints do not behave like a blend.
+            #Go back to the closest result and continue with plain corrections
+            for gain in gains:
+                gain.distrust()
+            enlarged = False
+            wanted, given = best_wanted, best_given
+            if given is not None:
+                setattr(bone, matrix_attr, given)
+                context.view_layer.update()
+            continue
+        else:
+            #A plain correction that does not help: the target cannot be reached
+            break
+        if difference < CONSTRAINT_TOLERANCE:
+            return
+
+        location, rotation, scale = wanted.decompose()
+        reached_location, reached_rotation, reached_scale = reached.decompose()
+
+        missing = target_location - reached_location
+        location_gain = gains[0].next(missing.length)
+        location = location + missing * location_gain
+
+        #the rotation that is missing, the short way round
+        turn = target_rotation @ reached_rotation.inverted()
+        if turn.w < 0:
+            turn.negate()
+        axis, angle = turn.to_axis_angle()
+        rotation_gain = gains[1].next(abs(angle))
+        rotation = Quaternion(axis, angle * rotation_gain) @ rotation
+
+        ratios = [goal / got if abs(got) > 1e-8 and goal / got > 0 else 1.0 for goal, got in zip(target_scale, reached_scale)]
+        scale_gain = gains[2].next(max(abs(ratio - 1) for ratio in ratios))
+        scale = Vector([value * ratio ** scale_gain for value, ratio in zip(scale, ratios)])
+
+        enlarged = max(location_gain, rotation_gain, scale_gain) > 1.0
+        wanted = Matrix.LocRotScale(location, rotation, scale)
+        given = given_for(wanted)
+        setattr(bone, matrix_attr, given)
+        #important to have the extra update
+        context.view_layer.update()
+    else:
+        #out of rounds: is the last correction the closest one?
+        if matrix_difference(getattr(bone, matrix_attr), target) < best_difference:
+            return
+
+    if given is not best_given and best_given is not None:
+        setattr(bone, matrix_attr, best_given)
+        context.view_layer.update()
 
 def reverse_childof_constraint(source, matrix_source, constrained = None):
     
@@ -452,7 +539,12 @@ def reorder_bones_matrices(bones_matrices, constrained):
 
     return re_bones_matrices
 
-def paste_bone_matrix(bone, matrix_copied, constrained, bones = (), x_filter = True):
+def paste_bone_matrix(bone, matrix_copied, constrained, bones = (), x_filter = True, goal = None):
+    '''Give a bone or an object its matrix.
+
+    matrix_copied: the matrix to hand to it, with its Child Of constraints already taken out.
+    goal: the matrix it should end up with. Only needed when it has Child Of constraints together with
+    other constraints, without it the matrix that is handed over is taken as the goal.'''
     #running again separatly in case the bones are in a hierarchy and influencing each other
     # for bone, matrix_copied in bones_matrices.items():
     # Determine whether to use bone.matrix or bone.matrix_world
@@ -464,6 +556,8 @@ def paste_bone_matrix(bone, matrix_copied, constrained, bones = (), x_filter = T
         raise AttributeError("The provided 'bone' does not have a valid matrix attribute.")
     
     context = bpy.context
+    if x_filter and goal is not None and bone in constrained:
+        goal = filter_matrix_properties(context, getattr(bone, matrix_attr), goal)
     if x_filter : matrix_copied = filter_matrix_properties(context, getattr(bone, matrix_attr), matrix_copied)
     # bone.matrix = bone.id_data.matrix_world.inverted() @ matrix_copied
     setattr(bone, matrix_attr, matrix_copied) # bone.id_data.matrix_world.inverted() @ 
@@ -476,20 +570,19 @@ def paste_bone_matrix(bone, matrix_copied, constrained, bones = (), x_filter = T
     if bone not in constrained:
         return
     
-    matrix_copied = reverse_bone_constraints(context, bone, matrix_copied)
-    if x_filter : matrix_copied = filter_matrix_properties(context, bone.matrix, matrix_copied)
-    # bone.matrix = matrix_copied
-    setattr(bone, matrix_attr, matrix_copied)
-    #important to have the extra update
-    context.view_layer.update()
+    if goal is None:
+        settle_constrained_matrix(context, bone, matrix_attr, matrix_copied)
+    else:
+        settle_constrained_matrix(context, bone, matrix_attr, goal, lambda matrix: reverse_childof_constraint(bone, matrix))
 
-def paste_bones_matrices(bones_matrices, constrained, x_filter = True):
+def paste_bones_matrices(bones_matrices, constrained, x_filter = True, goals = None):
+    '''goals: the matrices the bones should end up with, see paste_bone_matrix'''
     #running again separatly in case the bones are in a hierarchy and influencing each other
     pasted_bones = set()
     for bone, matrix_copied in bones_matrices.items():
         #Get the rest of the bones to check if they are children of the current bone
         bones = set(bones_matrices.keys()).difference(pasted_bones)
-        paste_bone_matrix(bone, matrix_copied, constrained, bones, x_filter)
+        paste_bone_matrix(bone, matrix_copied, constrained, bones, x_filter, goals.get(bone) if goals else None)
         pasted_bones.add(bone)
 
 class PasteRelativeMatrix(bpy.types.Operator):
@@ -547,6 +640,7 @@ class PasteRelativeMatrix(bpy.types.Operator):
                 scene.frame_set(int(frame))
                 if obj.mode == 'POSE':
                     bones_matrices = dict()
+                    goals = dict()
                     for bone in context.selected_pose_bones:
                         if bone.id_data != obj:
                             continue
@@ -565,6 +659,7 @@ class PasteRelativeMatrix(bpy.types.Operator):
                         if source_rig:
                             rig_offset = rig_offset @ source_rig.matrix_world
                         matrix_new = rig_offset @ matrix_source @ bone_matrix_dist 
+                        goals[bone] = matrix_new
 
                         #Store the matrices for each bone that will use it
                         matrix_new = reverse_childof_constraint(bone, matrix_new, constrained)
@@ -574,7 +669,7 @@ class PasteRelativeMatrix(bpy.types.Operator):
                     #Reordering the bones, so that we apply first the matrix offset to the constrained bones
                     bones_matrices = reorder_bones_matrices(bones_matrices, constrained)
 
-                    paste_bones_matrices(bones_matrices, constrained)
+                    paste_bones_matrices(bones_matrices, constrained, goals = goals)
 
                     for bone in bones_matrices.keys():
                         paste_keyframes_get_inbetweens(scene, bone, inbetweens, frame, frame_range, fcu_inbetweens, locked_fcus, bones_prevrot)
@@ -589,16 +684,9 @@ class PasteRelativeMatrix(bpy.types.Operator):
                     if obj_matrix_dist is None:
                         obj_matrix_dist = matrix_dist
                         
-                    matrix_new = matrix_source @ obj_matrix_dist
-                    matrix_new = reverse_childof_constraint(target, matrix_new, constrained)
-                    if target not in constrained:
-                        matrix_new = filter_matrix_properties(context, target.matrix_world, matrix_new)
-                    target.matrix_world = matrix_new
-
-                    if target in constrained:
-                        context.view_layer.update()
-                        matrix_new = reverse_constraint_offset(target.matrix_world, matrix_new)
-                        target.matrix_world = filter_matrix_properties(context, target.matrix_world, matrix_new)
+                    matrix_goal = matrix_source @ obj_matrix_dist
+                    matrix_new = reverse_childof_constraint(target, matrix_goal, constrained)
+                    paste_bone_matrix(target, matrix_new, constrained, goal = matrix_goal)
                         
                     paste_keyframes_get_inbetweens(scene, target, inbetweens, frame, frame_range, fcu_inbetweens, locked_fcus, bones_prevrot)
             

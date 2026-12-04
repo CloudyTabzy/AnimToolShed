@@ -223,8 +223,11 @@ def smartbake_to_ik(context, posebones, chain, sb):
     add_interpolations(smartfcus)
     scene.frame_set(frame_current)
 
-def get_ctrl_matrix(bone, fcu, smartfcurve, chain, bones_matrices):
-    '''Set the matrix of a bone when writing keyframes to the bake.'''
+def get_ctrl_matrix(bone, fcu, smartfcurve, chain, bones_matrices, bones_goals = None):
+    '''Set the matrix of a bone when writing keyframes to the bake.
+
+    bones_goals receives the matrix the bone should end up with, bones_matrices the matrix
+    that is handed to it: they differ for a bone with Child Of constraints.'''
     
     org_obj_mat = smartfcurve.org_obj.matrix_world
     if type(bone) == bpy.types.PoseBone:
@@ -247,6 +250,8 @@ def get_ctrl_matrix(bone, fcu, smartfcurve, chain, bones_matrices):
     else:
         matrix = get_bone_matrix(bone)
 
+    if bones_goals is not None:
+        bones_goals[bone] = matrix.copy()
     matrix = anim_tools.reverse_childof_constraint(bone, matrix)
     
     #Add the bone and matrix only to bones that are constrained 
@@ -279,14 +284,16 @@ def set_ctrl_matrix(bones, ctrls):
     '''Assigning matrix, in case the original armature has no action'''
     constrained = set()
     bones_matrices = dict()
+    goals = dict()
     for bone, ctrl in zip(bones, ctrls):
         if bone.btc.setup =='ROOT':
             continue
-        matrix_copied = anim_tools.reverse_childof_constraint(ctrl, bone.matrix.copy(), constrained)
+        goals[ctrl] = bone.matrix.copy()
+        matrix_copied = anim_tools.reverse_childof_constraint(ctrl, goals[ctrl], constrained)
         bones_matrices.update({ctrl : matrix_copied})
 
     bones_matrices = anim_tools.reorder_bones_matrices(bones_matrices, constrained)
-    anim_tools.paste_bones_matrices(bones_matrices, constrained)
+    anim_tools.paste_bones_matrices(bones_matrices, constrained, goals = goals)
 
 def paste_matrices_by_level(bones_matrices, bones, ancestors_of):
     '''Give the bones their matrices, parents before children.
@@ -340,14 +347,14 @@ def write_keyframes(scene, smartframes, smartfcus, chain, bake_ctrls, posebones)
             bones_baked_parents[bone] = tuple(parent for parent in parents if parent in posebones)
         return bones_baked_parents[bone]
 
-    def get_parents_matrices(smartfcurve, bones_matrices):
+    def get_parents_matrices(smartfcurve, bones_matrices, bones_goals):
         #get matrix also for parent bones
         for p_bone in baked_parents_of(bone):
             if p_bone in bones_matrices.keys():
                 continue
-            get_ctrl_matrix(p_bone, smartfcurve.fcu, smartfcurve, chain, bones_matrices)
+            get_ctrl_matrix(p_bone, smartfcurve.fcu, smartfcurve, chain, bones_matrices, bones_goals)
 
-    def set_parents_matrices(pasted_bones, bones_matrices):
+    def set_parents_matrices(pasted_bones, bones_matrices, bones_goals):
         #Get all the parent bones that are also included in this calculation. If they don't have a keyframe, 
         #setting the matrix only on the child bone can cause the wrong matrix
         parent_posebones = [p_bone for p_bone in baked_parents_of(bone) if p_bone not in pasted_bones]
@@ -358,7 +365,7 @@ def write_keyframes(scene, smartframes, smartfcus, chain, bake_ctrls, posebones)
                 #Get the rest of the bones to check if they are children of the current pasted bone
                 bones = set(bones_matrices.keys()).difference(pasted_bones)
                 # print('bones that are left in set parents ', frame, [bone.name for bone in bones])
-                anim_tools.paste_bone_matrix(p_bone, bones_matrices[p_bone], constrained, bones, x_filter = False)
+                anim_tools.paste_bone_matrix(p_bone, bones_matrices[p_bone], constrained, bones, x_filter = False, goal = bones_goals.get(p_bone))
                 pasted_bones.add(p_bone)
     
     bone_fcus = dict()
@@ -375,6 +382,8 @@ def write_keyframes(scene, smartframes, smartfcus, chain, bake_ctrls, posebones)
 
         #assign the matrix only once for each bone
         bones_matrices = dict()
+        #the matrices the bones should end up with
+        bones_goals = dict()
 
         for smartfcurve, fcu_frames in smartfcus_frames:
             if frame not in fcu_frames:
@@ -386,10 +395,10 @@ def write_keyframes(scene, smartframes, smartfcus, chain, bake_ctrls, posebones)
             
             obj = bone.id_data
             #add the keyframes to all the fcurves in the end of the iteration
-            if get_ctrl_matrix(bone, fcu, smartfcurve, chain, bones_matrices):
+            if get_ctrl_matrix(bone, fcu, smartfcurve, chain, bones_matrices, bones_goals):
 
                 #get matrix also for parent bones
-                get_parents_matrices(smartfcurve, bones_matrices)
+                get_parents_matrices(smartfcurve, bones_matrices, bones_goals)
 
                 if bone in bone_fcus:
                     bone_fcus[bone].add(fcu)
@@ -423,7 +432,7 @@ def write_keyframes(scene, smartframes, smartfcus, chain, bake_ctrls, posebones)
             if bone not in bone_fcus:
                 continue
             obj = bone.id_data
-            set_parents_matrices(pasted_bones, bones_matrices)
+            set_parents_matrices(pasted_bones, bones_matrices, bones_goals)
 
             #Paste the matrix to the bone itself before entering the keyframe
             if bone not in pasted_bones:
@@ -432,7 +441,7 @@ def write_keyframes(scene, smartframes, smartfcus, chain, bake_ctrls, posebones)
                 else:
                     # Get the rest of the bones to check if they are children and if we need viewlayer update
                     bones = set(bones_matrices.keys()).difference(pasted_bones)
-                    anim_tools.paste_bone_matrix(bone, matrix, constrained, bones, x_filter = False)
+                    anim_tools.paste_bone_matrix(bone, matrix, constrained, bones, x_filter = False, goal = bones_goals.get(bone))
                 pasted_bones.add(bone)
 
             #Compare the rotation with the previous frame to make sure it's not flipping
