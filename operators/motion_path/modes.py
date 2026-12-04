@@ -43,8 +43,6 @@ def update_prop_edit(self, context, event, emp):
     if update_circle_radius(self, context, event, emp):
         if any((self.press, self.rotate, self.scale)):  
             add_distance_on_mouse_change(self, context, event)   
-        # else:
-        #     self.area.tag_redraw()
         return True
     
     return False
@@ -59,8 +57,6 @@ def update_smooth(self, context, event, emp):
         return False
 
     if update_circle_radius(self, context, event, emp):
-        # self.update = True
-        # context.region.tag_redraw()
         return True        
 
     return False

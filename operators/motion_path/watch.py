@@ -285,7 +285,6 @@ def compare_bone_keys(self,context, event):
         if round(old_first_frame) != round(new_first_frame) or round(old_last_frame) != round(new_last_frame):
             frames = []
             flags.frame_range_update = True
-            # mp_frame_range_change(self, context)
             continue
         
         if old_array.shape[1] != new_array.shape[1]:
@@ -378,7 +377,6 @@ def compare_obj_layers(self, context, event):
             self.bones_selected_keyframes = dict() 
             self.bones_selected_handles_r = dict()
             self.bones_selected_handles_l = dict()
-            # anim_update = True
     
     obj_layer_properties = get_layer_properties(self.items)
     if self.obj_layer_properties == obj_layer_properties:
@@ -494,7 +492,5 @@ def update_dictionaries_keys(self, new_names, old_names):
         if old_names not in d:
             continue
         d[new_names] = d.pop(old_names)
-
-    # coords_2d_update(self, bpy.context)
 
 ########################################################################################################################

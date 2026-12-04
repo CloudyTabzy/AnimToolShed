@@ -121,7 +121,6 @@ def repeat_mp_difference(self, obj_bonename, repeat, difference, length, start, 
             #the cyclic starts before 0, reseting to 0 and slicing it from the difference
             difference = difference[-start_repeat:]
             start_repeat = 0
-            # continue
         
         diff_add = difference
         
@@ -147,9 +146,6 @@ def repeat_mp_difference(self, obj_bonename, repeat, difference, length, start, 
             #in case the cyclic is not complete and the last repeat is missing some frames from the difference array
             i = len(self.bones_points[obj_bonename][start_repeat : end_repeat]) - len(diff_add)
             diff_add = diff_add[:i]
-
-        # Debug logging
-        # print(f"Repeat #{r}: start={start_repeat}, end={end_repeat}, diff_add={len(diff_add)} end-start {end_repeat - start_repeat}")
 
         self.bones_points[obj_bonename][start_repeat : end_repeat] += diff_add
 
@@ -184,15 +180,10 @@ def get_cyclic_modifiers(self, context, obj, obj_bonename):
             modifiers.append(mod)
 
     self.bones_cyclic.update({obj_bonename : modifiers})
-    # if modifiers:# and available_for_update(modifiers):
-    #     self.bones_cyclic.update({obj_bonename : modifiers})
-    # elif obj_bonename in self.bones_cyclic:
-    #     del self.bones_cyclic[obj_bonename]
 
 def update_mp_points(self, context, frames, included = None, key = None, coord_3d = None, fr_update = False):
     '''change the frame range for the motion path to update only specific points'''
     frame_range = []
-    # self.bones_cyclic = dict()
 
     def get_i_keyframe_and_modifiers():
         #get all the keyframes from all the arrays and check what is the last previous and next value
@@ -228,17 +219,13 @@ def update_mp_points(self, context, frames, included = None, key = None, coord_3
             if not len(fcu.keyframe_points):
                 continue
             keyframes = np.zeros(len(fcu.keyframe_points)*2)
-            # keyframes = [0]* (len(fcu.keyframe_points)*2)
             fcu.keyframe_points.foreach_get('co', keyframes)
             #get the frames with the frame offset
             keyframes = list(map(lambda frame: add_frame_offset(obj, frame), keyframes[::2]))
             i_keyframes.update({i : keyframes})
 
         self.bones_cyclic.update({obj_bonename : modifiers})
-        # if modifiers:
         #     
-        # elif obj_bonename in self.bones_cyclic:
-        #     del self.bones_cyclic[obj_bonename]
 
         return False
     
@@ -252,7 +239,6 @@ def update_mp_points(self, context, frames, included = None, key = None, coord_3
 
         for frame, distance in self.frames_distance[obj_bonename].items():
             restore_point =  round(frame - self.avz_frame_start[obj_bonename])
-            # if obj_bonename in self.bones_cyclic:
             #restoring previous points before repeating them in cyclic fcurves back to the initial coordinates
             self.bones_points[obj_bonename][restore_point] -= distance
 
@@ -300,7 +286,6 @@ def update_mp_points(self, context, frames, included = None, key = None, coord_3
                 continue
             restore_point =  round(frame - self.avz_frame_start[obj_bonename])
             coord = self.bones_points[obj_bonename][restore_point]
-            # initial_coords = stored_bones_points[obj_bonename][restore_point : restore_point+3]
             if coord is None:
                 continue
             if self.initial_keyframe_coords is None or obj_bonename not in self.initial_keyframe_coords:
@@ -317,17 +302,12 @@ def update_mp_points(self, context, frames, included = None, key = None, coord_3
             #Adding the distance to the rest of the points before and after the first keys
             if frame == first:
                 #adding distance to all frames before the first keyframe
-                # length = restore_point # // 3
-                # distance_array = np.tile(np.array(distance), round(length))
                 self.bones_points[obj_bonename][:restore_point] += distance #distance_array
 
             if frame == last:
                 #adding distance to all frames after the last keyframe
                 remaining_points = self.bones_points[obj_bonename][restore_point+1:]
                 if len(remaining_points) > 0:
-                    # length = len(remaining_points)#//3
-                    # distance_array = np.tile(np.array(distance), round(length))
-                    # remaining_points += distance_array
                     remaining_points += distance
                 
     for obj_bonename, keys in self.mp_bones_keys.items():
@@ -366,8 +346,6 @@ def update_mp_points(self, context, frames, included = None, key = None, coord_3
             get_mp_points(self, context)
             return
         
-        # restore_points_before_cyclic()
-
         #Temporarly change the frame range around the modified keyframes
         temp_start = min(frame_range) 
         temp_end = max(frame_range) #adding one frame to include the last frame in the calculation
@@ -381,7 +359,6 @@ def update_mp_points(self, context, frames, included = None, key = None, coord_3
         avz_mp.frame_start = round(temp_start)
         avz_mp.frame_end = round(temp_end)
 
-    # cyclic_points = copy.deepcopy(self.bones_points)
     #creating a copy for cyclic points to be used after the distance array was added to the first and last keys
     if hasattr(self, 'initial_bones_points'):
         stored_bones_points = self.initial_bones_points
@@ -417,9 +394,6 @@ def update_mp_points(self, context, frames, included = None, key = None, coord_3
             frame_range_reset(self, context)
             get_mp_points(self, context, included)
             return
-        
-        #Get the difference between the old points and the new points to use in cyclic modifier
-        # difference = self.bones_points[obj_bonename] - stored_bones_points[obj_bonename][start_p : end_p]
         
         if self.camera_space:
             stored_cam_start = stored_cam_space[obj_bonename][:start_p]
@@ -511,10 +485,6 @@ def update_mp_points(self, context, frames, included = None, key = None, coord_3
 
 def get_mp_points(self, context, included = None):
     '''Using Blender's motion path to get the points for the editable motion path'''
-    # print('get_mp_points')
-    #add a timer while recalculting the motion path to avoid issues with g hotkey
-    # self.timer_tick_counter = 0
-    # self.timer = context.window_manager.event_timer_add(0.1, window=context.window)
     active_obj = context.view_layer.objects.active
     emp = context.scene.emp
     #Check for the current selection and change to the relevant selection if necessery
@@ -624,7 +594,6 @@ def get_mp_points(self, context, included = None):
                 continue
             objname, bonename = obj_bonename
             obj = context.view_layer.objects[objname]
-            # context.view_layer.objects.active = obj
             if self.posemode:
                 obj.pose.bones[bonename].select = False
             else:

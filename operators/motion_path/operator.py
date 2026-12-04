@@ -62,11 +62,6 @@ def mp_value_update(scene, depsgraph):
             if update.id.animation_data.nla_tracks:
                 flags.layers_update = True
 
-# def mp_frame_change(self, context):
-#     '''dependency handler to use to avoid modal operator repeating on every mouse move'''
-#     global frame_change
-#     frame_change = True
-
 def mp_redo_update(self, context):
     '''dependency handler to use during redo'''
     flags.undo = True
@@ -110,7 +105,6 @@ class MotionPathOperator(bpy.types.Operator):
         if context.scene.emp.motion_path:
             return True
         return bool(context.selected_objects) and library.poll(cls, context)
-        # return len(context.selected_pose_bones)
     
     @property
     def range_value(self):
@@ -203,9 +197,6 @@ class MotionPathOperator(bpy.types.Operator):
         self.prev_view_matrix = context.region_data.view_matrix.copy() #caluclating 2d coordinates only when view and window matrixchange
         self.prev_window_matrix = context.region_data.window_matrix.copy()
         
-        # self.timer_tick_counter = 0 #using a timer while motion paths are updated
-        # self.timer = None
-        
         self.items = context.selected_pose_bones if self.posemode else context.selected_objects
         
         #get rid of the items that don't have animation data
@@ -266,7 +257,6 @@ class MotionPathOperator(bpy.types.Operator):
         #dictinary of bones, keyframe frames and handles types
         self.bones_handles_types = dict()
         #dictinary of bones, handles frames and the handles coordinates
-        # self.bones_frames_handles = dict()
         self.mp_bones_keys = dict()    
             
         self.mp_bone_names = []
@@ -277,8 +267,6 @@ class MotionPathOperator(bpy.types.Operator):
         self.batch_keyframes = dict()
         self.batch_selected = dict()
         self.draw_circle = None
-        # self.batch_handles_lines = dict()
-        # self.batch_handles_points = dict()
 
         nfr = context.preferences.edit.use_negative_frames
             
@@ -333,7 +321,6 @@ class MotionPathOperator(bpy.types.Operator):
 
         if emp.frame_range == 'SCENE':
             subscribe_to_scene_frame_range(scene)
-            # update_scene_frame_range()
 
         get_mp_points(self, context)
         update_keyframe_coords(self)
@@ -356,7 +343,6 @@ class MotionPathOperator(bpy.types.Operator):
             
             self.update = True
             self.area.tag_redraw()
-            # Tools.redraw_areas(['VIEW_3D'])
 
         bpy.ops.ed.undo_push(message = 'Initialize Motion Path')
         #The last step: once the modal handler is added the operator has to keep running
@@ -365,20 +351,7 @@ class MotionPathOperator(bpy.types.Operator):
     
     
     def modal(self, context, event):
-        # using a timer when creating a motion path so that the hotkey G doesnt respond before the path is created
-        # if event.type == 'TIMER' and self.timer:
-        #     if self.timer_tick_counter < 3:
-        #         self.timer_tick_counter += 1
-        #         # print('timer counter')
-        #         return {'RUNNING_MODAL'}
-        #     else:
-        #         context.window_manager.event_timer_remove(self.timer)
-        #         self.timer_tick_counter = 0
-        #         self.timer = None
-        #quit the modal operators
         
-        # if event.type in {'ESC'}:
-        #     context.scene.animtoolbox.motion_path = False
         emp = context.scene.emp
         #Quit the draw handler
         if not emp.motion_path:
@@ -578,8 +551,6 @@ class MotionPathOperator(bpy.types.Operator):
             
     def find_area_under_mouse(self, context, event):
         """Find the 3D viewport area and region under the mouse cursor."""
-        # if event.type != 'MOUSEMOVE':
-        #     return True
         wm = context.window_manager
         mouse_x, mouse_y = event.mouse_x, event.mouse_y
         for window in wm.windows:
@@ -599,7 +570,6 @@ class MotionPathOperator(bpy.types.Operator):
                 for region in area.regions:
                     if region.type != 'WINDOW':
                         continue
-                    # if 0 <= region_x < region.width and 0 <= region_y < region.height:
                     if region.x <= mouse_x <= (region.x + region.width) or region.y <= mouse_y <= (region.y + region.height):
                         self.area = area
                         self.region = region # Get the main region
@@ -667,7 +637,6 @@ def check_property_change(self, context):
             return
         
         setattr(self, prop, prop_val)
-        # self.cursor_offset = context.scene.emp.cursor_offset
         get_mp_points(self, context)
         update_keyframe_coords(self)
         removed_selected_unknown_keyframes(self)
@@ -705,10 +674,8 @@ def quit_mp(self, context):
     '''Stop the motion path and remove everything it added.
     Also used when the start fails, so it only relies on what exists by then'''
     
-    # context.scene.emp.prop_edit = False
     remove_draw_handlers(self)
         
-    # for obj, self.mp_bone_names in self.mp_obj_bone_names.items():
     for obj_bonename in getattr(self, 'mp_bone_names', []):
         objname, bonename = obj_bonename
         if objname not in context.view_layer.objects:

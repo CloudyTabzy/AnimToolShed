@@ -65,7 +65,6 @@ def coords_2d_update(self, context):
     #when pressing ctrl, use all points to hover, for adding new keyframe points
     if self.ctrl:
         self.coords2d_bones_frames = coords_2d_add(self, context, self.bones_allframes_coords)
-        # bones_frames_coords = self.bones_allframes_coords
     else:
         #otherwise get only the keyframes
         self.coords2d_bones_frames = coords_2d_add(self, context, self.bones_keyframes_coords)
@@ -267,10 +266,8 @@ def update_keyframe_coords(self):
         
         # Filter frames and corresponding coords
         valid_frames = frames[mask] 
-        # valid_coords = points[mask] 
         
         # Vectorized dictionary creation using zip, converting to int values to be used later with Json
-        # keyframes_coords = {int(f): np.copy(coords) for f, coords in zip(valid_frames, valid_coords)}
         keyframes_coords = {int(f): points[i] for f, i in zip(valid_frames, valid_frames - start)}
         
         self.bones_keyframes_coords[obj_bonename] = keyframes_coords

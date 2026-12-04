@@ -63,10 +63,8 @@ def add_inbetween_worldmatrix(self, context):
     if action is None:
         quiet.write(self, 'inbetween_worldmatrix', 0.0)
         return
-    # frame = round(context.scene.frame_current, 2)
     
     if not self.inbetween_worldmatrix:
-        # scene.frame_set(frame)
         return
     
     if obj.mode == 'POSE' and not context.selected_pose_bones:
@@ -108,8 +106,6 @@ def get_matrix_other(self, context):
         else:
             next_frame_bones.update({next_frame : [item]})
                 
-        #if item.id_data.mode == 'POSE':
-            
         #Iterating the flipped dict with the frame as the key        
         for prev_frame, bones in prev_frame_bones.items():
             # go to the frame
@@ -149,7 +145,6 @@ class InbetweenWorldMatrix(bpy.types.Operator):
         self.items_matrix_next = dict()
         
         self.items_matrix_org = dict()
-        # self.bones_other_frame = dict()
         self.items_frames = dict()
         
         for obj in context.selected_objects:
@@ -289,8 +284,6 @@ class BlendToMirroModal(bpy.types.Operator):
     bl_label = "Blend_To_Mirror"
     bl_options = {'REGISTER', 'UNDO'}
     
-    #stop: bpy.props.BoolProperty()  # This is used so we don't end up in an infinite loop because we blocked the release event
-
     def invoke(self, context, event):
         self.stop = False
         self.ui = context.window_manager.atb_ui
@@ -328,5 +321,4 @@ class BlendToMirroModal(bpy.types.Operator):
             matrix = filter_matrix_properties(context, bone.matrix_basis, matrix)
             bone.matrix_basis = matrix
         
-        #self['blend_mirror'] = 0
         return {'PASS_THROUGH'}

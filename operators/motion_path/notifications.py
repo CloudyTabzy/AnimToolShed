@@ -62,10 +62,7 @@ def check_notification(self, text, size = 15):
     if not hasattr(self, 'draw_notification') or not hasattr(self, 'text'):
         self.draw_notification = bpy.types.SpaceView3D.draw_handler_add(draw_notification_callback, (self, bpy.context), 'WINDOW', 'POST_PIXEL')
     
-    #self.area.tag_redraw()
-
 def get_notification_text(self,emp):
-    # print('get notification text')
 
     mapping = {
     "Move Keyframes ": self.press,

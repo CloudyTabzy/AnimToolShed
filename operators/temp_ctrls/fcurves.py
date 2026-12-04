@@ -30,17 +30,13 @@ def copy_modifiers(modifier):
     for key in dir(modifier): #add all the attributes into a dictionary
         value = getattr(modifier, key)
         mod_attr.update({key: value})    
-    #mod_list.append(attr)
 
     return mod_attr
 
 def paste_modifiers(fcu, mod_attr):
-    #for mod in mod_list:
     if mod_attr['type'] == 'CYCLES' and len(fcu.modifiers): #can add cycle modifier only as the first modifier
         return
     new_mod = fcu.modifiers.new(mod_attr['type'])
-    # if new_mod is None:
-    #     return
     for attr, value in mod_attr.items():
         if type(value) is float or type(value) is int or type(value) is bool:
             if not new_mod.is_property_readonly(attr):
@@ -312,7 +308,6 @@ def add_bone_fcurves(posebone, transform_fcus):
 
         for i in range(array_len):
             fcu = fcurves.new(data_path = bone_path + '.' + transform, index = i, group_name = posebone.name)
-            # bone_fcurves.append(fcu)
             if transform not in transform_fcus:
                 transform_fcus.update({transform : [fcu]})
             else:
@@ -337,9 +332,6 @@ def get_transforms_array(posebone, track_filter = False):
 def add_missing_ctrl_smartfcurves(self, ctrl_bone, posebone, smartfcus):
     '''Add Transform smartfcurves that are missing from the Temp Ctrls Used in smartbake_to_ctrls'''
 
-    # if posebone.btc.setup == 'ROOT':
-    #     return
-    
     #Get the transform of the controller in case it's a different rotation order
     ctrl_transforms = get_transforms_array(ctrl_bone)
     path = posebone.path_from_id()
@@ -610,22 +602,6 @@ def count_fcurve_ranges(obj, posebones):
         frame_range.add(round(fcu.range()[1], 2))
     return sorted(frame_range)       
 
-# class ConvertRotatinMode(bpy.types.Operator):
-#     """Bake all the bones with constraints to the empties"""
-#     bl_idname = "anim.convert_rotation_mode"
-#     bl_label = "Convert Rotation Mode"
-#     bl_options = {'REGISTER', 'UNDO'}
-
-#     # @classmethod
-#     # def poll(cls, context):
-#     #     return context.object.type == 'ARMATURE'
-    
-#     def execute(self, context):
-#         #obj = context.object
-#         scene = context.scene
-#         selected_bones = context.selected_pose_bones
-
-#         return {'FINISHED'}
 def check_for_actions(obj):
     '''checking if any action exist in the object, either active action or in the nla'''
     if not obj or obj.animation_data is None:
@@ -652,15 +628,6 @@ def bake_layers_default(obj, scene):
     if obj.animation_data.action is None and len(strips):
         scene.btc.bake_layers = True
         
-    #check if there is an offset, then use scene frame range by default
-    # for strip in strips:
-    #     start_offset = strip.action.frame_range[0] - strip.frame_start
-    #     strip_offset = (strip.action_frame_start - strip.frame_start - start_offset) * strip.scale + start_offset
-    #     offset = strip.action_frame_start * strip.scale - strip.action_frame_start * strip.scale + strip_offset
-    #     if offset:
-    #         scene.btc.bake_range_type = 'SCENE'
-    #         break
-
 def custom_range_switch(scene, action, rig):
     '''Adding on and off keyframes to start and end of Custom Frame Range'''
     if scene.btc.bake_range_type != 'CUSTOM':

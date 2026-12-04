@@ -42,9 +42,6 @@ class ANIMTOOLBOX_MT_Copy_Paste_Matrix(bpy.types.Menu):
         layout.separator()
         layout.prop_menu_enum(context.scene.animtoolbox, 'range_type', text = 'Frame Range Type')
         if context.scene.animtoolbox.range_type == 'RANGE':
-            # split = layout.split(factor = 0.3)
-            # layout.prop(context.scene.animtoolbox, 'bake_frame_start', text = 'Start')
-            # layout.prop(context.scene.animtoolbox, 'bake_frame_end', text = 'End')
             layout.operator("anim.markers_bakerange", icon = 'MARKER', text ='Frame Range Markers Widget', depress = context.scene.animtoolbox.bake_frame_range)
 
 class ANIMTOOLBOX_MT_Temp_Ctrls(bpy.types.Menu):
@@ -59,7 +56,6 @@ class ANIMTOOLBOX_MT_Temp_Ctrls(bpy.types.Menu):
         layout = self.layout
         custom_icons = preview_collections["main"]
         layout.operator('anim.bake_to_ctrl', text="World Space Ctrls", icon = 'WORLD')
-        # layout.operator('anim.worldspace_cursor', text="World Space Cursor Ctrls", icon ='ORIENTATION_CURSOR')
         layout.operator('anim.bake_to_temp_fk', text="Temp FK Ctrls", icon = 'BONE_DATA')
         layout.operator('anim.bake_to_temp_ik', text="Temp IK Ctrls", icon = 'CON_KINEMATIC')
         layout.separator()
@@ -76,13 +72,10 @@ class ANIMTOOLBOX_MT_Temp_Ctrls(bpy.types.Menu):
             ctrl = obj.animtoolbox.controller if obj.animtoolbox.controller else obj
             layout.prop(ctrl.animtoolbox, 'ctrls_enabled', text ='Temp Ctrls On/Off')
             
-        # layout.operator('anim.enable_tempctrls', text="On" , icon = 'HIDE_OFF')#icon = 'CONSTRAINT_BONE'
-        # layout.operator('anim.disable_tempctrls', text="Off", icon = 'HIDE_ON')
         layout.separator()
         layout.prop_menu_enum(context.scene.btc, 'shape_type', icon = 'MESH_DATA')
         layout.prop(context.scene.btc, 'shape_size', slider = False, icon ='CON_SIZELIKE')
         layout.prop(context.scene.btc, 'color_set', text = '')
-        # layout.prop(context.scene.btc, 'shape_type', icon = 'MESH_DATA', text ='')
 
 class ANIMTOOLBOX_MT_Keyframe_Offset(bpy.types.Menu):
     bl_idname = 'ANIMTOOLBOX_MT_Keyframe_Offset'
@@ -164,14 +157,6 @@ class ANIMTOOLBOX_MT_operators(bpy.types.Menu):
             layout.operator('object.motion_path_operator', text = 'Editable Motion Path', depress = scene.emp.motion_path, icon_value = custom_icons["mt"].icon_id)
             layout.separator()
             layout.prop(context.preferences.addons[ADDON_PACKAGE].preferences, 'quick_menu', text = 'Use Quick Icons Menu')
-            # layout.prop(context.window_manager.atb_ui, 'quick_menu', text = 'Use Quick Icons Menu')
-        # elif context.area.type == 'DOPESHEET_EDITOR':
-        #     layout.operator('wm.call_menu_pie', text="Pie AnimOffset").name = 'ANIMAIDE_MT_pie_anim_offset'
-        #     layout.menu('ANIMAIDE_MT_anim_offset')
-        #     layout.menu('ANIMAIDE_MT_anim_offset_mask')
-
-        # elif context.area.type == 'GRAPH_EDITOR':
-        #     layout.menu('ANIMAIDE_MT_curve_tools_pie')
 
 def draw_menu(self, context):
     if context.mode == 'OBJECT' or context.mode == 'POSE':
@@ -187,7 +172,6 @@ def draw_menu(self, context):
         #Only Icons Menu
         temp_ctrls = custom_icons["puppet"]
         layout.menu('ANIMTOOLBOX_MT_Temp_Ctrls' , icon_value = temp_ctrls.icon_id, text ='')
-        # layout.separator()
         layout.menu('ANIMTOOLBOX_MT_Copy_Paste_Matrix' , icon_value = custom_icons["copy_matrix"].icon_id, text ='')
         
         layout.separator()

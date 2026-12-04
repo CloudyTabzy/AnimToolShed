@@ -96,10 +96,6 @@ class WorldSpaceCtrls(SetupOperator, bpy.types.Operator, WorldSpaceProperties):
             self.report({'ERROR'},'Selected object is already a control rig')
             return {'CANCELLED'}
         
-        # if any(bone.btc.setup_id for bone in context.selected_pose_bones):
-        #     self.report({'ERROR'},'Selected bones already have a chain applied to them')
-        #     return {'CANCELLED'}
-        
         context.scene.btc.ctrl_type = 'BONE'
         session.selected = context.selected_pose_bones if obj.mode == 'POSE' else []
         
@@ -143,7 +139,6 @@ class WorldSpaceCtrls(SetupOperator, bpy.types.Operator, WorldSpaceProperties):
         ctrl_names = [ctrl.name for ctrl in session.ctrls]
         session.child_names = [child.name for child in child_ctrls]
         
-        # root_update(context.scene.btc, context)
         if scene.btc.root:
             session.root_name = root_update_edit()
         ###################################
@@ -233,19 +228,14 @@ class WorldSpaceCtrls(SetupOperator, bpy.types.Operator, WorldSpaceProperties):
         row.prop(btc, 'root', text = 'Root Ctrl')
         row.prop(self, 'child', text = 'Extra Child Ctrl')
         if btc.root:
-            # row = box.row(align = True)
             row = layout.row()
             row.prop(btc, 'root_object', text = '')
             if hasattr(btc.root_object, 'type'):
                 if btc.root_object.type == 'ARMATURE':
-                    # row = box.row(align = True)
                     row = layout.row()
                     row.prop_search(btc, 'root_bone', btc.root_object.pose, 'bones', text = '')
                     
     def finish(self, context):
-        # sec = time.time()
-        
-        # obj = context.object
         
         if self.con_back and clean_bone_before_setup(context, session.selected):
             #Clear setup is turned off, then cancelling this operator
@@ -380,7 +370,6 @@ class WorldSpaceCtrls(SetupOperator, bpy.types.Operator, WorldSpaceProperties):
 
         #Start the selection order again from the new selection
         selection.reset(context)
-        # print('\nseconds\n', time.time() - sec)
         
         session.clear()
         return {'FINISHED'}
@@ -400,7 +389,6 @@ def setup_ws_cursor_posemode(org_names, ctrls, selected):
         ctrl.btc.org = 'CTRL'
         org.btc.org = 'ORG'
         org.btc.setup = ctrl.btc.setup
-        # ctrl.color.palette = context.scene.btc.color_set
         org.custom_shape = None
         org.matrix = bone.matrix
 
@@ -457,8 +445,6 @@ def setup_twist_helpers(mch_bones, selected, ctrls):
     for mch, bone in zip(mch_bones, selected):
         copy_setup_properties(mch, bone)
         mch.btc.org = 'ORG'
-        # constraint_add(mch, bone, 'COPY_LOCATION')
-        # ctrls.append(mch)
         
         #Constraint the parent of the helper bone to the original parent of the bone
         if mch.parent:

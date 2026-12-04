@@ -51,7 +51,6 @@ def align_handles(handle, other_handle, keyframe_coord, dist_len = None):
 
 def get_distance(key, self, context, bone, obj_bonename, frame):
     '''get the distance between the initial coordinates and the current one and convert to local matrix distance'''
-    # parent_frame = None
     
     initial_coord = self.initial_coord
     if key == 'keyframe':
@@ -81,7 +80,6 @@ def get_distance(key, self, context, bone, obj_bonename, frame):
         
     if bone.parent:
         if handle_frame:
-            # handle_frame = add_frame_offset(bone.id_data, handle_frame, add = True)
             if handle_frame != context.scene.frame_current_final:
                 handle_subframe, handle_frame = math.modf(handle_frame)
                 context.scene.frame_set(int(handle_frame), subframe = handle_subframe)
@@ -222,7 +220,6 @@ def get_mp_handle_side(self, obj_bonename, frame):
 def mp_update_keyframes(self, context, obj_bonename, frame_distance, key):
     '''updating the selected keyframes or handles after being moved and translated from world to local space'''
     
-    # for obj_bonename in self.bones_selected_keyframes.keys():
     objname, bonename = obj_bonename
     obj = context.view_layer.objects[objname]
     
@@ -235,10 +232,8 @@ def mp_update_keyframes(self, context, obj_bonename, frame_distance, key):
             continue
         keyframes = set()
         for keyframe_point in fcu.keyframe_points:
-            # frame = round(keyframe_point.co[0], 2)
             frame = keyframe_point.co[0]
             frame = round(add_frame_offset(obj, frame, add = False))
-            # if frame not in self.bones_selected_keyframes[obj_bonename]:
             if frame not in frame_distance.keys():
                 continue   
             keyframes.add(frame)
@@ -259,7 +254,6 @@ def mp_update_keyframes(self, context, obj_bonename, frame_distance, key):
                 mp_update_keyframe_handles(self, obj_bonename, keyframe_point, frame, distance[i], 'handle_left', side_auto)
 
             # add keyframes to channels that are missing a frame
-        # missing_frames = set(self.bones_selected_keyframes[obj_bonename]).difference(keyframes)
         missing_frames = set(frame_distance.keys()).difference(keyframes)
         if not missing_frames:
             continue
@@ -363,7 +357,6 @@ def get_avg_handles(handle_side, keys, handles):
         except ZeroDivisionError:
             factor = 1
 
-        # multiply_factor = round(keyframe.co[0])/keyframe.co[0]
         new_value = keyframe.co.lerp(handle, factor)
         new_handles.append(new_value[1])
 
@@ -484,13 +477,11 @@ def get_handles(self, context):
         fcurves = animdata.assigned_fcurves(obj)
 
         #get all the keyframes and handles in a dictionary with rounded frames as the keys
-        # frame_keys = get_frame_keys(obj, fcurves, path, array_len, frames)
         frame_keys, key_fcurves = get_frame_keys(obj, fcurves, path, array_len, frames)
 
         #Get the average frame and then the value of the handles in this avg point
         for frame, keys in frame_keys.items():
             
-            # frame = add_frame_offset(obj, frame)
             handles_right = [keyframe.handle_right for keyframe in keys if keyframe is not None]
             handles_left = [keyframe.handle_left for keyframe in keys if keyframe is not None]
             
@@ -524,7 +515,6 @@ def get_handles(self, context):
                 right_coord = Vector(self.bones_points[obj_bonename][handle_r_i])
                 next_coord = Vector(self.bones_points[obj_bonename][handle_r_i+1])
                 handle_right_coords = right_coord.lerp(next_coord, handles_right_frame % 1)
-                # handle_right_coords = bone.tail.copy()
 
             if self.channels == 'HEADS':
                 #Getting the coordinates for the Left handles
@@ -538,7 +528,6 @@ def get_handles(self, context):
                 left_coord = Vector(self.bones_points[obj_bonename][handle_l_i])
                 prev_coord = Vector(self.bones_points[obj_bonename][handle_l_i+1])
                 handle_left_coords = left_coord.lerp(prev_coord, handles_left_frame % 1)
-                # handle_left_coords = bone.tail.copy()
 
             if self.posemode:
                 handle_right_coords =  obj.matrix_world @ handle_right_coords

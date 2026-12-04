@@ -92,7 +92,6 @@ class Markers_Retimer(bpy.types.Operator):
             if event.type == 'TIMER':
                 #check if the fade in finished and remove the timer
                 if self.timer.time_duration >= self.fade_duration and not self.no_timer:
-                    # context.window_manager.event_timer_remove(self.timer)
                     self.no_timer = True
                 else:
                     redraw_areas(['VIEW_3D'])
@@ -105,7 +104,6 @@ class Markers_Retimer(bpy.types.Operator):
                 return{'PASS_THROUGH'}
             
             
-            # context.area.tag_redraw()
             #if markers were added or removed then restore them
             if len(scene.timeline_markers) != len(self.marker_frames):
                 self.store_markers(scene)
@@ -118,7 +116,6 @@ class Markers_Retimer(bpy.types.Operator):
             if np.array_equal(marker_frames, markers_array):
                 return{'PASS_THROUGH'}
             
-            # actions = set()
             all_fcurves = set()
             #get all the actions that are going to be influenced from all objects and layers
             for obj in context.selected_objects:
@@ -131,12 +128,10 @@ class Markers_Retimer(bpy.types.Operator):
                         for strip in track.strips:
                             if strip.mute:
                                 continue
-                            # actions.add(strip.action)
                             all_fcurves.add(animdata.fcurves_of(obj, strip.action))
                 fcurves = animdata.assigned_fcurves(obj)
                 if fcurves not in all_fcurves:
                     all_fcurves.add(fcurves)
-                    # actions.add(obj.animation_data.action)
 
             prev_frames = {}
             next_frames = {}
@@ -153,7 +148,6 @@ class Markers_Retimer(bpy.types.Operator):
                 
                 #check if the marker frame was changed and if yes then calculate the percentage of the scale
                 if marker.frame != self.marker_frames[marker]:
-                    #start_time = time.time()
                     
                     old_frame = self.marker_frames[marker]
                     frame_index = self.sorted_frames.index(self.marker_frames[marker])
@@ -274,12 +268,6 @@ class Markers_Retimer(bpy.types.Operator):
                     fcu.keyframe_points.foreach_set('handle_right', updated_right_handle)
                     fcu.update()
                     
-                    # self.sorted_frames[frame_index] = marker.frame
-                    # self.marker_frames[marker] = marker.frame
-                    
-                    #end_time= time.time()
-                    # break
-        
             redraw_areas(['DOPESHEET_EDITOR', 'GRAPH_EDITOR'])
             self.store_markers(scene)
             return {'PASS_THROUGH'}
@@ -402,18 +390,6 @@ class Markers_FrameRange(MarkerRange, bpy.types.Operator):
         if check_removed_markers(self, scene):
             return {'PASS_THROUGH'} 
         
-        # #If one of the markers were removed then remove the rest and quit the modal operator
-        # if self.frame_start_marker.name not in scene.timeline_markers:
-        #     if self.frame_end_marker.name in scene.timeline_markers:
-        #         scene.timeline_markers.remove(self.frame_end_marker)
-        #     context.scene.marker_frame_range = False
-        #     return {'CANCELLED'}
-        # if self.frame_end_marker.name not in scene.timeline_markers:
-        #     if self.frame_start_marker.name in scene.timeline_markers:
-        #         scene.timeline_markers.remove(self.frame_start_marker)
-        #     context.scene.marker_frame_range = False
-        #     return {'CANCELLED'}
-                
         #If the modal was running again or changed then exit
         if not scene.animtoolbox.marker_frame_range:
             self.execute(context)
@@ -426,9 +402,6 @@ class Markers_FrameRange(MarkerRange, bpy.types.Operator):
         else:
             frame_start = 'frame_start'
             frame_end = 'frame_end'
-        
-        # frame_start = getattr(scene, frame_start_attr)
-        # frame_end = getattr(scene, frame_end_attr)
         
         if update_frame_range_markers(self, scene, frame_start, frame_end):
             return {'RUNNING_MODAL'}
@@ -465,7 +438,6 @@ class Markers_BakeRange(MarkerRange, bpy.types.Operator):
         
         self.frame_start = atb.bake_frame_start
         self.frame_end = atb.bake_frame_end
-        #init_frame_range_markers(self, scene)
         init_frame_start_marker(self, scene, name = 'Bake Start')
         init_frame_end_marker(self, scene, name = 'Bake End')
         

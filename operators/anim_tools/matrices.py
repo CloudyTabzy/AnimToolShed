@@ -95,8 +95,6 @@ def get_frame_range(context, obj):
                 continue
             inbetweens.append(smartframes[index+1])
             inbetweens.append(smartframes[index+2])
-        #merge inbetweens into the frame range
-        # frame_range = sorted(frame_range + inbetweens)
 
     return frame_range, inbetweens
 
@@ -251,7 +249,6 @@ class PasteMatrix(bpy.types.Operator):
                         
                 else:
                     target = obj
-                    #drivers, constraints = rec_drivers_constraints(target)
                     matrix_copied = reverse_childof_constraint(target, matrix, constrained)
                     paste_bone_matrix(target, matrix_copied, constrained, goal = matrix)
                     
@@ -550,8 +547,6 @@ def paste_bone_matrix(bone, matrix_copied, constrained, bones = (), x_filter = T
     matrix_copied: the matrix to hand to it, with its Child Of constraints already taken out.
     goal: the matrix it should end up with. Only needed when it has Child Of constraints together with
     other constraints, without it the matrix that is handed over is taken as the goal.'''
-    #running again separatly in case the bones are in a hierarchy and influencing each other
-    # for bone, matrix_copied in bones_matrices.items():
     # Determine whether to use bone.matrix or bone.matrix_world
     if hasattr(bone, 'matrix'):  # Check if it's a bone
         matrix_attr = 'matrix'
@@ -564,12 +559,10 @@ def paste_bone_matrix(bone, matrix_copied, constrained, bones = (), x_filter = T
     if x_filter and goal is not None and bone in constrained:
         goal = filter_matrix_properties(context, getattr(bone, matrix_attr), goal)
     if x_filter : matrix_copied = filter_matrix_properties(context, getattr(bone, matrix_attr), matrix_copied)
-    # bone.matrix = bone.id_data.matrix_world.inverted() @ matrix_copied
     setattr(bone, matrix_attr, matrix_copied) # bone.id_data.matrix_world.inverted() @ 
     
     children = set(bone.children_recursive).intersection(bones)
     if children or bone in constrained:
-        # print(f'found children {[child.name for child in children]} in bone {bone.name}' )
         context.view_layer.update()
     #Check if the bone has constrainsts on it that need extra iteration
     if bone not in constrained:

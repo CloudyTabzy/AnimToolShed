@@ -54,7 +54,6 @@ def add_empty(context, source=None, nameextension = 'Ctrl_'):
     if hasattr(source, 'length'):
         empty.empty_display_size *= source.length
     empty.empty_display_type = btc.shape_type
-    #bpy.context.btc.ctrl_items.controller = empty
     
     #for a bone or cursor assign matrix, for empty matrix world
     if hasattr(source, 'matrix'):
@@ -80,7 +79,6 @@ def add_control_empties(self, context, bones):
         setup_id = add_id(empty, setup)
         setup_ids.add(setup_id)
         empty.animtoolbox.setup_id = setup_id
-        # bone.btc.setup = setup
         
         #define controller and controlled
         empty.animtoolbox.controlled = bone.id_data
@@ -120,9 +118,6 @@ def get_bone_matrix(bone):
     elif hasattr(bone, 'matrix_world'):
         matrix = bone.matrix_world
 
-    # if type(bone.id_data) == bpy.types.Object:
-    #     matrix = bone.id_data.matrix_world @ matrix
-        
     return matrix
 
 def add_ctrl_bone(rig, bone, parent_bone, nameextension = 'Ctrl_', length_factor = 1, orient_world = False):
@@ -132,7 +127,6 @@ def add_ctrl_bone(rig, bone, parent_bone, nameextension = 'Ctrl_', length_factor
     ctrl_bone.parent = parent_bone
     
     if bone is None:
-        # ctrl_bone.matrix = Matrix()
         matrix = bpy.context.scene.cursor.matrix
         length = 1
     else:
@@ -154,7 +148,6 @@ def add_ctrl_bone(rig, bone, parent_bone, nameextension = 'Ctrl_', length_factor
     loc, rot, scale = matrix.decompose()
     # Create a rotation matrix to srotate 90 degrees around the X-axis (bone pointing upwards)
     if orient_world:
-        # rot = mathutils.Euler((90 * (3.14159 / 180), 0, 0), 'XYZ').to_matrix()
         rot = mathutils.Euler((0, 0, 0), 'XYZ').to_matrix()
 
     matrix = Matrix.LocRotScale(loc, rot, scale)
@@ -188,7 +181,6 @@ def add_ctrl_rig(bones):
         
     col = create_scene_collection(rig)
     #stamp the rig with the addon module stamp
-    #rig['bate'] = True
     rig.animtoolbox.controlled = org_obj
     org_obj.animtoolbox.controller = rig
     bpy.context.view_layer.objects.active = rig
@@ -282,11 +274,9 @@ def add_control_bones(self, bones, rig, root_ctrl, child = False, orient_world =
     ctrls = []
     child_ctrls = []
     
-    #root_bone = add_root_bone(rig)
     for bone in bones:
         ctrl_bone = add_ctrl_bone(rig, bone, root_ctrl, prefix, orient_world = orient_world)
         ctrls.append(ctrl_bone)
-        # add_bone_to_collection(rig, ctrl_bone, col_name = 'Org', visible = True)
         
         #add bone in case it's using transform from another bone
         if self.shape_type == 'ORIGINAL' and bone.custom_shape_transform is not None:
@@ -393,7 +383,6 @@ def get_children(root, selected_bones):
 def get_hierarchies(selected_bones):
     '''Get the all the hierarchial chains from all the selected bones'''
     
-    # selected_bones = set(bpy.context.selected_pose_bones)
     selected_bones = set(selected_bones)
     root_bones = [bone for bone in selected_bones if bone.parent not in selected_bones]
     hierarchies = []

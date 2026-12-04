@@ -154,7 +154,6 @@ class SwitchBoneCollectionsVisibility(bpy.types.Operator):
             for col in collections:
                 for bone in col.bones:
                     if bone.name in animated_bones and not col.is_visible:
-                        # print(bone.name, 'in ', col.name)
                         find_anim.append(col)
                         break
 

@@ -37,18 +37,14 @@ class Keyframe_Offset(bpy.types.Operator):
     bl_options = {'REGISTER', 'UNDO'}
     
     def execute(self, context):
-        # scene = context.scene
-        # scene.animtoolbox.keyframes_offset +=0.1
         return {'FINISHED'}
     
     def invoke(self, context, event):
         self.mouse_x = event.mouse_x
-        # self.mouse_y = event.mouse_y
         context.window_manager.modal_handler_add(self)
         return {'RUNNING_MODAL'}
     
     def modal(self, context, event):
-        # print('inside modal', event.type, event.value)
         scene = context.scene
         value = 0
         if event.mouse_x > self.mouse_x:
@@ -73,8 +69,6 @@ def keyframes_offset_slider(self, context):
     frame_offset = init_frame_offset = self.keyframes_offset
     bone_selection = selection.ordered_bones(context)
     for obj in selection.ordered_objects(context):
-        # if obj.mode == 'POSE':
-        #     continue
         if not library.can_change(obj):
             continue
         if obj.animation_data is None:
@@ -86,7 +80,6 @@ def keyframes_offset_slider(self, context):
         for fcu in animdata.assigned_fcurves(obj):
             bones_fcurves.setdefault(bone_path_of(fcu.data_path), []).append(fcu)
 
-        # if obj.mode =='OBJECT':
         add_offset(obj, frame_offset, obj.animtoolbox.keyframes_offset, fcurves = bones_fcurves.get(None, ()))
         obj.animtoolbox.keyframes_offset = frame_offset
         frame_offset += init_frame_offset
@@ -379,8 +372,6 @@ class SelectKeyframesOffset(bpy.types.Operator):
     bl_options = {'REGISTER', 'UNDO'}
 
     def execute(self, context):
-        # if not hasattr(bpy.types.Object, 'keyframes_offset') and not hasattr(bpy.types.PoseBone, 'keyframes_offset'):
-        #     return {'CANCELLED'}
         for obj in bpy.data.objects:
             if obj.animtoolbox.keyframes_offset:
                 obj.select_set(True)
@@ -470,12 +461,8 @@ def get_fcurves_frames(selection, fcurves, all_fcurves, frames, attr_index):
 
     #get all the paths from the bones
     bone_paths = {bone.path_from_id() for bone in selection if type(bone) == bpy.types.PoseBone}
-    # found_paths = set()
-    
-    # transformations = ["rotation_quaternion","rotation_euler", "rotation_axis_angle", "location", "scale"]
     
     for fcu in fcurves:
-        # print('fcu ', fcu)
         if not bone_paths and not fcu.data_path.startswith('pose.bones'):
             #in case it's just an object or data
             all_fcurves.append(fcu)
@@ -591,7 +578,6 @@ class ShareKeys(bpy.types.Operator):
                 if obj.data is not None and obj.type in actions_data_types and library.can_change(obj.data):
                     action_data = self.add_get_action(obj.data)
                     
-                    # print('udating objfcurves animation data')
                     obj_fcurves.update({obj.data: [fcu for fcu in all_fcurves if fcu.id_data == action_data]})
                     obj_fcurves[obj.data] = sharekeys_add_missing_fcurves(obj.data, attr_index_obj, obj_fcurves[obj.data])
         
@@ -606,7 +592,6 @@ class ShareKeys(bpy.types.Operator):
                         continue
 
                     if len(fcu.keyframe_points):
-                        # value = fcu.evaluate(frame) 
                         keyframe = fcu.keyframe_points.insert(frame = frame, value = fcu.evaluate(frame))
                     else:
                         #Get the value from the bone or object

@@ -163,11 +163,9 @@ def tempctrl_shape_type(self, context):
     '''change the display type of the ctrl bone'''
     scene = context.scene
 
-    # setup_ids = get_bone_ids(context, id = 'setup_id')
     org_ids = get_bone_ids(context, id = 'org_id')
 
     controllers, controlled_objs = get_controllers_controlled(context)
-    # ctrls = get_ctrls_from_selection(scene, setup_ids, controllers, id_type = 'setup_id')
     ctrls = get_ctrls_from_selection(scene, org_ids, controllers, id_type = 'org_id')
     if not ctrls:
         return
@@ -175,8 +173,6 @@ def tempctrl_shape_type(self, context):
     #map bone and ctrls
     ctrl_org_bones = map_ctrl_org_bones(org_ids, controllers, controlled_objs, id_type = 'org_id')
     
-    # if not len(ctrl_org_bones.values()):
-    #     return
     if len(ctrl_org_bones.values()):
         length_avg = sum([ctrl.id_data.data.bones[ctrl.name].length for ctrl in ctrl_org_bones.values()]) / len(ctrl_org_bones.values())
     else:
@@ -284,13 +280,11 @@ def update_bone_color(context, self):
     context = bpy.context
     scene = context.scene
     color_set = scene.btc.color_set
-    # org_ids = get_bone_ids(context, id = 'org_id')
     setup_ids = get_bone_ids(context, id = 'setup_id')
     controllers, controlled_objs = get_controllers_controlled(context)
     
     ctrls = get_ctrls_from_selection(scene, setup_ids, controllers, id_type = 'setup_id')
     
-    # ctrl_org_bones = map_ctrl_org_bones(setup_ids, controllers, controlled_objs, id_type = 'setup_id')
     for ctrl in ctrls:
         if ctrl.id_data.type == 'EMPTY':
             continue

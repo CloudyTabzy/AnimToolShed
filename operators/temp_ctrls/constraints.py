@@ -47,7 +47,6 @@ def constraints_filter(self, source, target, con_type = 'COPY_TRANSFORMS'):
 
     #update all the properties and constraint for the twist before adding track constraints
     if con_type == 'DAMPED_TRACK':
-        # twist = False if con_type == 'COPY_TRANSFORMS' else self.twist
         self.filter_location = (False, False, False)
         self.filter_scale = (False, False, False)
 
@@ -108,7 +107,6 @@ def constraint_add(source, target, con_type = 'COPY_TRANSFORMS'):
             constraint.target = target
                  
     #Add name suffix if it's not on a control rig object
-    # if 'bate' not in constraint.id_data.keys():
     constraint.name = con_type.capitalize() + '_to_Ctrl'
 
     return constraint
@@ -125,9 +123,7 @@ def constraint_ctrl_to_bone(ctrl, bone, bake_loc, con_type, constraints = []):
 def constraint_org_to_ctrl(self, ctrls, selected):
     if not self.con_back:
         return
-    # con_type = 'DAMPED_TRACK' if self.ws_type == 'TRACK' else 'COPY_TRANSFORMS'
     if self.ws_type == 'TRACK':
-        # con_type = 'TRACK_TO' if self.twist and 'Y' in self.axis else 'DAMPED_TRACK'
         con_type = 'DAMPED_TRACK'
     else:
         con_type = 'COPY_TRANSFORMS'
@@ -155,7 +151,6 @@ def constraint_org_to_ctrl(self, ctrls, selected):
 
 def get_constrained_bones(smartfcus):
     constrained = set()
-    # conbones_matrix = dict()
     for smartfcurve in smartfcus.values():
         bone = smartfcurve.posebone
         for con in bone.constraints:

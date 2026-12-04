@@ -127,7 +127,6 @@ class TempFK(SetupOperator, bpy.types.Operator):
         root_ctrl = None    
             
         session.rig, self.temp_col = add_ctrl_rig(session.selected)
-        #self.rig = rig
         
         bpy.ops.object.mode_set(mode = 'EDIT')
         
@@ -147,8 +146,6 @@ class TempFK(SetupOperator, bpy.types.Operator):
         ctrl_names = [ctrl.name for ctrl in session.ctrls]
         session.child_names = [child.name for child in child_ctrls]
         
-        # root_update(context.scene.btc, context)
-
         ###################################
         
         bpy.ops.object.mode_set(mode = 'POSE')
@@ -169,7 +166,6 @@ class TempFK(SetupOperator, bpy.types.Operator):
         assign_setup_ids(self, context, session.ctrls, session.selected, child_ctrls, setup, setup_id)
         
         self.suggest('flip', flip)
-        # flip_prop(self, context)
 
         tempctrl_shape_type(self, context)
         
@@ -224,17 +220,14 @@ class TempFK(SetupOperator, bpy.types.Operator):
         row.prop(btc, 'root', text = 'Root Ctrl')
         row.prop(self, 'child', text = 'Extra Child Ctrl')
         if btc.root:
-            # row = box.row(align = True)
             row = layout.row()
             row.prop(btc, 'root_object', text = '')
             if hasattr(btc.root_object, 'type'):
                 if btc.root_object.type == 'ARMATURE':
-                    # row = box.row(align = True)
                     row = layout.row()
                     row.prop_search(btc, 'root_bone', btc.root_object.pose, 'bones', text = '')
  
     def finish(self, context):
-        # sec = time.time()
         
         
         if self.con_back and clean_bone_before_setup(context, session.selected):
@@ -254,7 +247,6 @@ class TempFK(SetupOperator, bpy.types.Operator):
             context.view_layer.objects.active = session.rig
         bpy.ops.object.mode_set(mode = 'EDIT')
         
-        # root_ctrl = rig.data.edit_bones[root_name] if root_name else None
         root_ctrl = parent_ctrls_to_root(session.root_name, session.rig, session.ctrls)
         if not self.flip:
             ctrls_orientation(self, session.ctrls, session.child_names)
@@ -295,7 +287,6 @@ class TempFK(SetupOperator, bpy.types.Operator):
             if self.con_back:
                 for ctrl, bone in zip(session.ctrls, session.selected):
                     copy_setup_properties(bone, ctrl)
-                    # constraint_add(ctrl, bone, con_type)
             
             root_ctrl, root_org = add_root_to_bake(self, context, session.rig, session.root_name, session.ctrls, session.selected)
             
@@ -305,7 +296,6 @@ class TempFK(SetupOperator, bpy.types.Operator):
             else:
                 set_ctrl_matrix(session.selected, session.ctrls)
             
-            # constraints_clear(ctrls)
             custom_range_switch(context.scene, action, session.rig)
             #if it's using root ctrl reference then remove them from ctrls and selected, to not include anymore in the bake
             if root_org:
@@ -346,7 +336,6 @@ class TempFK(SetupOperator, bpy.types.Operator):
         
         action = create_anim_data_action(session.rig, self.org_obj)
         
-        # self.ws_type = 'COPY'
         if action is not None:
             smartbake_to_ctrls(context, self, session.selected, session.ctrls)
         else:
@@ -404,7 +393,6 @@ class TempFK(SetupOperator, bpy.types.Operator):
                 continue
             #use selected ctrls dictionary to find the ctrl
             ctrl = selected_ctrls[bone]
-            # add_bone_to_collection(rig, ctrl, col_name = 'FK Ctrls', visible = True)
             parent_bone = selection_order[i+1]
             parent_ctrl = selected_ctrls[parent_bone]
             if self.child:

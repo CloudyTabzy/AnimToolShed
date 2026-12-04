@@ -162,10 +162,6 @@ def filter_name_update(self, context):
                 atb.filter_name += array_dict[i]
             
             array_count +=1
-            # if i != len(filter_attr)-1:
-            #     atb.filter_name += '.'
                 
         atb.filter_name += ')'
-    #remove the last point
-    #atb.filter_name = atb.filter_name[:-1]
     redraw_areas(['VIEW_3D'])

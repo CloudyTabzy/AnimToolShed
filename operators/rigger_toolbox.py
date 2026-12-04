@@ -105,7 +105,6 @@ class target:
         self.ctrl = 'TRGT_' +  bone.name
         if bone.parent:
             self.parent = bone.parent.name
-            #print('assign parent to target ', self.name, self.ctrl, self.parent)
                 
     def __lt__(self, other):
         return self.point < other.point
@@ -114,8 +113,6 @@ class target:
         return hash(self.point)
 
     def __eq__(self, other):
-        #if not isinstance(other, type(self)): 
-        #    return NotImplemented
         return self.point == other.point
     
 class parent:
@@ -133,8 +130,6 @@ class parent:
         return hash(self.point)
 
     def __eq__(self, other):
-        #if not isinstance(other, type(self)): 
-        #    return NotImplemented
         return self.point == other.point
     
 class constraint_dup:
@@ -165,7 +160,6 @@ def find_ctrl(bone, controls):
     
 def add_controlers(self, obj, parents, targets):
     
-    #controls = set(parents).union(targets)
     controls = set(parents + targets)
     
     #create hierarchy
@@ -266,9 +260,7 @@ class BboneWidgets(bpy.types.Operator):
             #add bbone widget bones
             head_widget = obj.data.edit_bones.new('Bhead_'+ bone.name)
             head_widget.parent = parent
-            #head_widget.head = bone.head
             head_widget.head = bone.head + (bone.tail - bone.head) * 0.25
-            #head_widget.tail = (bone.tail - bone.head)/10
             head_widget.length = bone.length * 0.1
             head_widget.bbone_x = bone.bbone_x
             head_widget.bbone_z = bone.bbone_z
@@ -278,9 +270,7 @@ class BboneWidgets(bpy.types.Operator):
 
             tail_widget = obj.data.edit_bones.new('Btail_'+ bone.name)
             tail_widget.parent = parent
-            #tail_widget.head = bone.tail
             tail_widget.head = bone.head + (bone.tail - bone.head) * 0.75
-            #tail_widget.tail = bone.tail - (bone.tail - bone.head)/10
             tail_widget.length = bone.length * 0.1
             tail_widget.bbone_x = bone.bbone_x
             tail_widget.bbone_z = bone.bbone_z
@@ -296,7 +286,6 @@ class BboneWidgets(bpy.types.Operator):
             head_vis.bbone_x = bone.bbone_x*0.1
             head_vis.bbone_z = bone.bbone_z*0.1
             
-            #head_vis_name = head_vis.name
             head_vis.hide_select = True
             head_vis.use_deform = False
             tail_vis = obj.data.edit_bones.new('Btail_vis_'+ bone.name)
@@ -306,7 +295,6 @@ class BboneWidgets(bpy.types.Operator):
             tail_vis.bbone_x = bone.bbone_x*0.1
             tail_vis.bbone_z = bone.bbone_z*0.1
             
-            #tail_vis_name = tail_vis.name
             tail_vis.hide_select = True
             
             tail_vis.use_deform = False
@@ -369,7 +357,6 @@ class ChainControls(bpy.types.Operator):
     def poll(cls, context):
         return poll_armature(cls, context)
     def invoke(self, context, event):
-        #obj = context.object
         wm = context.window_manager
         return wm.invoke_props_dialog(self, width = 200)
 
@@ -490,7 +477,6 @@ class MergeRigs(bpy.types.Operator):
                 continue
             if con_dup.bone not in target_obj.pose.bones:
                 continue
-            #print('constraint on ',con_dup.bone, con_dup.name)
             posebone = target_obj.pose.bones[con_dup.bone]
             if con_dup.name not in posebone.constraints:
                 continue
@@ -511,17 +497,11 @@ def register():
     from bpy.utils import register_class
     for cls in classes:
         register_class(cls)
-    # bpy.utils.register_class(BboneWidgets)
-    # bpy.utils.register_class(ChainControls)
-    # bpy.utils.register_class(RiggerToolBox_PT_Panel)
     
 def unregister():
     from bpy.utils import unregister_class
     for cls in classes:
         unregister_class(cls)
-    # bpy.utils.unregister_class(BboneWidgets)
-    # bpy.utils.unregister_class(ChainControls)
-    # bpy.utils.unregister_class(RiggerToolBox_PT_Panel)
     
 if __name__ == "__main__":
     register()

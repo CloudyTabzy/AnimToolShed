@@ -39,7 +39,6 @@ def calculate_velocities(self, context):
             continue
 
         normal_color_values = map_to_colors_percentile(velocities, context)
-        # normal_color_values *= emp.velocity_factor
 
         # Convert the color values into the color vectors based on the selected colors
         interpolated_colors = interpolate_colors_vectorized(normal_color_values, emp.color_before, emp.color_after)

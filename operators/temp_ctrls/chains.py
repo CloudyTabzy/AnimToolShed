@@ -37,7 +37,6 @@ class UnlinkChains(bpy.types.Operator):
         return len(context.selected_objects) and context.object.mode == 'POSE'
 
     def execute(self, context):
-        # obj = context.object
         clean_empty_ctrl_items(context.scene)
         controllers  = {item.controller for item in context.scene.btc.ctrl_items if item.controller}
         controlled_objs = {item.controlled for item in context.scene.btc.ctrl_items if item.controlled}
@@ -168,7 +167,6 @@ class LinkTempChains(bpy.types.Operator):
             parent_chain_id = (parent_posebone.btc.setup_id, parent_posebone.btc.setup)
             parent_chain = id_chains[parent_chain_id]
             hierarchies = get_hierarchies(parent_chain)
-            # hierarchy = [bone for hierarchy in hierarchies for bone in hierarchy]
                         
             if parent_posebone.btc.setup == 'TEMPIK' and context.scene.btc.link_to == 'BASE':
                 #get hierarchy only from Mechanical bones in case of TempIK

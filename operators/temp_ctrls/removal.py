@@ -40,12 +40,7 @@ class BakeTempCtrls(bpy.types.Operator):
     bl_label = "Bake Temp Ctrls"
     bl_options = {'REGISTER', 'UNDO'}
 
-    # @classmethod
-    # def poll(cls, context):
-    #     return context.object.type == 'ARMATURE'
-    
     def execute(self, context):
-        # sec = time.time()
         self.report({'INFO'}, 'Baked Temp Ctrls')
         scene = context.scene
         ids = get_bone_ids(context)
@@ -94,7 +89,6 @@ class BakeTempCtrls(bpy.types.Operator):
                 elif scene.btc.target != 'SELECTED' and posebone.btc.setup_id:
                     baked_bones.append(posebone)
 
-            #ctrl_rig = obj.animtoolbox.controller
             if not obj.animation_data:
                 obj.animation_data_create()
             if not obj.animation_data.action:
@@ -124,7 +118,6 @@ class BakeTempCtrls(bpy.types.Operator):
             return {'FINISHED'}
         
         remove_tempctrls(context, self, controllers, controlled_objs, ids)
-        # print('\nseconds\n', time.time() - sec)
 
         return {'FINISHED'}
 
@@ -152,7 +145,6 @@ def remove_tempctrls(context, self, controllers, controlled_objs, ids):
 
             include_collections(included_collections, hidden_objs, temp_col, controlled_objs)
             
-        # rebake_connection_to_org(self, context, controllers, ids)
         remove_selected(context, ids, controllers)
     else:
         remove_ctrls(context)
@@ -191,7 +183,6 @@ def remove_ctrls(context, selected = None):
     i = 0
     selected_objects = get_relative_selected_objects(context)
     
-    #for ctrl in bpy.data.objects:
     while i < len(scene.btc.ctrl_items):
         ctrl_item = scene.btc.ctrl_items[i]
         if selected:
@@ -377,11 +368,8 @@ def remove_selected(context, ids, controllers):
 
     #remove channels of the control bones from the action
     for rig, bonenames in ctrl_rig_bones.items():
-        # if rig.type != 'ARMATURE':
-        #     continue
         if rig not in context.view_layer.objects.values():
             continue
-        # rig.select_set(True)
         if not rig.animation_data:
             continue
         if not rig.animation_data.action:
@@ -435,12 +423,10 @@ def clean_bone_before_setup(context, bones):
 
 def rebake_connection_ctrls(self, context, obj, rebake_bones, parent, root_name = None, base_parent_name = None, ids = None):
     #reconnecting to a new parent while constrained in world space
-    # print('rebake_connection_ctrls')
     if not rebake_bones:
         return
     bones_ctrl = dict()
     restore_selection = set()
-    # print('bones ', [bone.name for bone in rebake_bones])
     #deselect objects and keep only controllers, to be able to go into edit mode when the org object is linked
     for obj in context.selected_objects:
         if obj.animtoolbox.controller:
@@ -491,7 +477,6 @@ def rebake_connection_ctrls(self, context, obj, rebake_bones, parent, root_name 
         bones_ctrl.update({bone : ctrl})
                     
     bones, ctrls = zip(*bones_ctrl.items())
-    # print('bones ', [bone.name for bone in bones])
     #Bake the new temporary ctrls of the connection ctrl
     
     smartbake_to_ctrls(context, self, bones, ctrls, obj)
@@ -515,7 +500,6 @@ def rebake_connection_ctrls(self, context, obj, rebake_bones, parent, root_name 
 
     for bone in bones:
         edit_bone = obj.data.edit_bones[bone.name]
-        # print('bone ', bone.name)
         if parent:
             #if the root parent is being removed
             if ids and parent.btc.setup_id in ids:
@@ -523,7 +507,6 @@ def rebake_connection_ctrls(self, context, obj, rebake_bones, parent, root_name 
                 continue
             if edit_bone == parent_editbone:
                 continue
-            # print('assign parent ', parent_editbone.name)
             edit_bone.parent = parent_editbone
         else:
             edit_bone.parent = None
@@ -541,8 +524,6 @@ def rebake_connection_ctrls(self, context, obj, rebake_bones, parent, root_name 
             if ctrl.id_data == con.target and ctrl.name == con.subtarget:
                 bone.constraints.remove(con)
             
-    # constraints_clear(ctrls)
-    
     remove_tempctrls_channels(obj, ctrls)
     
     #removing the temporary ctrls
@@ -583,7 +564,6 @@ def get_rebake_bones(rig, ids):
     rebake_bones = []
     root_bone = None
     
-    # for rig in controllers:
     for ctrlbone in rig.pose.bones:
         if ctrlbone.btc.setup == 'ROOT':
             root_bone = ctrlbone
@@ -607,7 +587,6 @@ def rebake_connection_to_org(self, context, ids, rebake_bones, root_bone):
     #checking for bones that need to be baked in case they are connected to a removed chain
     
     #get the bone that is directly connected
-    # get_rebake_bones(controllers, ids)
     if not rebake_bones:
         return
     self.smartbake = context.scene.btc.smartbake

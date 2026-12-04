@@ -63,8 +63,6 @@ def filter_axis_keyframes(self, event):
     
     if not self.press and not self.scale and not self.rotate:
         return False
-    # if self.filter_axis is not None:
-    #     return False
     if event.type not in {'X', 'Y', 'Z'}:
         return False
     if event.value != 'PRESS':
@@ -88,13 +86,8 @@ def move_rotate_scale_keyframes(self, event):
     '''Applying the G R S hotkeys'''
     # Reseting before movement, need to check if this is really necessery
     
-    # esc = True if not any([self.press, self.rotate, self.scale]) and hasattr(self, 'draw_handle') else False
-    # Tools.update_notification(self, bpy.context, event, esc, fade_out = False)
-    
     if event.type not in {'G','R', 'S'}:
         return False
-    # if self.scale or self.rotate:
-    #     return False
     if event.value != 'PRESS':
         return False
     if not self.bones_selected_keyframes:
@@ -135,22 +128,7 @@ def initialize_g_r_s(self, transform):
     # Setting self.press, self.rotate or self.press to be True
     setattr(self, op[transform], True)
     
-    # #list of the values of the other operators to check if any of them is True
-    # other_ops = {k : getattr(self, v) for k, v in op.items() if k != transform}
-
-    # if any(other_ops.values()):
-    #     self.text = text_dict[transform]
-    #     #Previous operators get False
-    #     for k, v in other_ops.items():
-    #         setattr(self, op[k], False)
-    #     self.filter_axis = ''
-        # self.bones_keyframes_coords = self.initial_keyframe_coords
-    # else:
-    #     # Tools.notification_invoke(self, bpy.context, text = text_dict[transform], size = 15)
-    #     check_notification(self, text = text_dict[transform], size = 15)
-
 def scale_points(points, pivot, scale_factor):
-    # for i, point in enumerate(points):
     direction = points - pivot
     scaled_points = pivot + direction * scale_factor
         
@@ -238,7 +216,6 @@ def left_mouse_press(self, context):
     initialize_prop_edit_coord2d(self, context, obj_bonename)
 
     self.prev_event_value = 'PRESS'
-    # self.initial_coord = Vector(coord_3d)
     self.update = True
     anim_tools.redraw_areas(['VIEW_3D'])
 
@@ -267,7 +244,6 @@ def initialize_prop_edit_coord2d(self, context, obj_bonename):
 
 def initialize_points(self):
     """Storing all the motion path points before moving them"""
-    # if key == 'keyframe':
     self.initial_keyframe_coords = copy.deepcopy(self.bones_keyframes_coords)
     self.initial_bones_points = copy.deepcopy(self.bones_points)
 
@@ -297,7 +273,6 @@ def edit_motion_path_update(self, context, event):
     if scene.emp.smooth:
         return False
     
-    # g_move_keyframes(self, event)
     move_rotate_scale_keyframes(self, event)
     filter_axis_keyframes(self, event)
     
@@ -313,7 +288,6 @@ def edit_motion_path_update(self, context, event):
                         
             key_frames = self.mp_bones_keys[obj_bonename]
             obj = context.view_layer.objects[obj_bonename[0]]
-            # posebone = obj.pose.bones[obj_bonename[1]]
             path, array_len = get_fcu_path(context, self.posemode, obj, obj_bonename[1])
             fcurves = animdata.assigned_fcurves(obj)
 
@@ -430,10 +404,8 @@ def edit_motion_path_update(self, context, event):
             #Create self.bones_allframes_coords that is similiar to self.bones_keyframes_coords
             for obj_bonename, points in self.bones_points.items():
                 for i in range(len(points)):
-                    # frame = ((i+3) / 3) + self.avz_frame_start[obj_bonename] - 1
                     frame = i + self.avz_frame_start[obj_bonename]
                     if obj_bonename in self.bones_allframes_coords:
-                        # if frame in self.bones_allframes_coords[obj_bonename]:
                         self.bones_allframes_coords[obj_bonename].update({frame : points[i]})
                     else:
                         self.bones_allframes_coords.update({obj_bonename : {frame : points[i]}})
@@ -479,7 +451,6 @@ def apply_keyframe_movement(self, context, event, key, coord_3d):
         context.scene.frame_set(int(self.frame_current), subframe = self.frame_current % 1)
 
     update_frames = sorted(update_frames)
-    # update_frames = [frame for frames in self.bones_selected_keyframes.values() for frame in frames]
     if update_frames:
         update_mp_points(self, context, update_frames, self.bones_selected_keyframes.keys(), key, coord_3d)
     
@@ -487,8 +458,6 @@ def apply_keyframe_movement(self, context, event, key, coord_3d):
     calculate_velocities(self, context)
     self.coords2d_bones_frames = None
     coords_2d_update(self, context)
-    # self.hover_bone_frame = {'keyframe': None, 'handle_r' : None, 'handle_l' : None}
-    # self.moving_frame = dict()
     self.initial_coord = None
     self.initial_keyframe_coords = dict()
     self.prev_event_value = event.value
@@ -632,7 +601,6 @@ def circle_select_keyframes(self, context, event):
     
     #Add the smoothing While pressing and dragging
 
-    # obj_bonename, frame = next(iter(self.hover_bone_frame["keyframe"].items()))
     key, frame = self.current_hover_frame
     obj_bonename, frame = next(iter(self.hover_bone_frame[key].items()))
 
@@ -682,9 +650,7 @@ def add_distance_on_mouse_change(self, context, event):
 
     #get the new coordinates and distance from the selected moving keyframe
     loc_coord = Vector(bpy_extras.view3d_utils.region_2d_to_location_3d(self.region, self.region_data, (self.mouse_x, self.mouse_y), coord_3d))
-    # distance = loc_coord - Vector(coord_3d)
     
-    # context.scene.cursor.location = loc_coord
     if not self.press:
         locations = get_keyframe_locations(self, self.initial_keyframe_coords)
         pivot = Vector(sum(locations) / len(locations))
@@ -761,7 +727,6 @@ def add_distance_on_mouse_change(self, context, event):
             add_distance_to_points(self, obj_bonename, self.frames_distance[obj_bonename])
                         
         else:
-            # distance = loc_coord - Vector(coord_3d)
             distance = loc_coord - self.initial_coord
 
             for side in ['r', 'l']:
@@ -770,7 +735,6 @@ def add_distance_on_mouse_change(self, context, event):
     self.prev_event_value = None
     self.update = True
     self.area.tag_redraw()
-    # Tools.redraw_areas(['VIEW_3D'])
     return True
 
 def move_handle_side(self, obj_bonename, distance, side, key):

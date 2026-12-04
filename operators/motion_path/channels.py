@@ -121,8 +121,6 @@ def get_frame_range(scene, obj):
         frame_start = emp.frame_start
         frame_end = emp.frame_end
     elif emp.frame_range == 'AROUND':
-        # scene_start = scene.frame_start if not scene.use_preview_range else scene.frame_preview_start
-        # scene_end = scene.frame_end if not scene.use_preview_range else scene.frame_preview_end
         keys_start = int(obj.animation_data.action.frame_range[0])
         keys_end = int(obj.animation_data.action.frame_range[1])
         frame_start = keys_start # max([scene_start, keys_start])
@@ -153,11 +151,7 @@ def update_avz_frame_start(self, context, obj_bonename):
     
     item = obj.pose.bones[bonename] if self.posemode else obj
     
-    # if obj_bonename in self.mp_bones_keys:
-    #     frames = sorted(set(self.mp_bones_keys[obj_bonename]))
-    # else:
     update_mp_bones_keys(self, item, obj_bonename)
-    # update_keyframe_coords(self)
     frames = self.mp_bones_keys[obj_bonename]
     frame_start = self.frame_start[obj_bonename]
     #in case there is no keyframes
@@ -322,7 +316,6 @@ def get_bone_keyframes(bone, transform = 'location', property = 'co', bones_keys
 
         if property != 'interpolation':
             keyframes = np.zeros(length)
-            # keyframes = [None]*length
             fcu.keyframe_points.foreach_get(property, keyframes)
             # Removing the first handle from the left
             if property == 'handle_left':

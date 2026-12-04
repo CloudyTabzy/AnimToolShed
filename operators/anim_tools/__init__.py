@@ -60,7 +60,6 @@ def register():
     from bpy.utils import register_class
     for cls in classes:
         register_class(cls)
-    # bpy.types.Scene.marker_frame_range = bpy.props.BoolProperty(name = "Marker Frame Range", description = "Flag when marker frame range turned on", default = False, override = {'LIBRARY_OVERRIDABLE'})
     bpy.types.DOPESHEET_HT_header.append(draw_func)
 
 def unregister():

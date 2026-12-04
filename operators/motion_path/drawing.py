@@ -52,14 +52,11 @@ def draw_frames_callback_px(self, context):
                     if frame < before or frame > after-1:
                         continue
 
-                # for region in self.regions:
                 coords2d = bpy_extras.view3d_utils.location_3d_to_region_2d(self.region, self.region.data, coord_3d)
                 blf.position(font_id, coords2d[0],coords2d[1] + 10 ,0)
                 blf.size(font_id, 15)
                 blf.color(0, 1, 1, 0, alpha)
                 blf.draw(font_id, str(int(round(frame))) )
-
-        # self.area.tag_redraw()
 
     except ReferenceError:
         return
@@ -67,14 +64,12 @@ def draw_frames_callback_px(self, context):
 # Function to draw the motion path
 def draw_motionpath_callback_px(self, context):
     '''draw the motion path'''
-    # start_time = time.perf_counter()
     emp = context.scene.emp
 
     check_frame_change(self, context)
 
     if self.update or emp.update:
         #Reset  the lines and points
-        # for k, v in self.batch_handles_points.items():
         self.batch_handles_points = []
         self.batch_handles_lines = []
         handles_vertices = []
@@ -208,7 +203,6 @@ def draw_motionpath_callback_px(self, context):
                 if frame in self.bones_selected_keyframes[obj_bonename]:
                     # Color of the points of the selected keyframes
                     col_sel_keys.append(pref.mp_key_selection_color)
-                    # col_sel_keys.append(emp.key_selection_color)
                     sel_vertices.append(coords)
                     # Add the handles selection points
                     update_handles(frame, coords, hover_handle_r, hover_handle_l)
@@ -242,8 +236,6 @@ def draw_motionpath_callback_px(self, context):
         key_vertices = []
         sel_vertices = []
         
-        # keyframes_coords = dict()
-        
         col_lines = []
         col_points = []
         col_keys = []
@@ -271,7 +263,6 @@ def draw_motionpath_callback_px(self, context):
         #draw the path and lines
         shader.bind()
         shader_points.bind()
-        # gpu.state.line_width_set(10)
         gpu.state.point_size_set(emp.frame_size)
         region = self.region
         viewport_size = (region.width, region.height)
@@ -296,9 +287,6 @@ def draw_motionpath_callback_px(self, context):
         handles_shader.uniform_float("color", (1, 1, 1, 1))
         handles_shader.uniform_float("lineWidth", 1.0)
         
-        # if obj_bonename in self.bones_selected_keyframes:
-            # for batch_selection in batch_selected_keyframes:
-            #     batch_selection.draw(selected_shader)
     if self.batch_handles_lines:
         for batch_handle in self.batch_handles_lines:
             batch_handle.draw(handles_shader)
@@ -309,10 +297,6 @@ def draw_motionpath_callback_px(self, context):
 
     self.update = emp.update = False
     
-    # end_time = time.perf_counter()
-    # draw_time = (end_time - start_time) * 1000  # Convert to milliseconds
-    # print(f"Draw function took: {draw_time:.2f}ms")
-
 def update_circle_radius(self, context, event, emp):
     '''Updating radius when F hotkey is pressed'''
 
@@ -437,7 +421,6 @@ def add_remove_draw_circle(self, context):
             draw_circle, (self, context, ), 'WINDOW', 'POST_PIXEL'
         )
         check_notification(self, text = get_notification_text(self, emp), size = 20)
-        # Tools.notification_invoke(self, context, text = get_notification_text(emp), size = 20)
         dns['emp_draw_circle'] = self.draw_circle
         self.area.tag_redraw()
 
@@ -449,7 +432,6 @@ def add_remove_draw_circle(self, context):
             self.smooth = False
 
 def draw_cube(coords, size):
-    # size = (sum(context.view_layer.objects[self.obj_name].dimensions) / 3) * 0.1
     selected_coords = (
         (coords[0]-size, coords[1]-size, coords[2]-size), (coords[0]+size, coords[1]-size, coords[2]-size),
         (coords[0]-size, coords[1]+size, coords[2]-size), (coords[0]+size, coords[1]+size, coords[2]-size),

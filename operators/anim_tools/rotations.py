@@ -107,7 +107,6 @@ def naive_flip_diff(a1, a2):
 def euler_filter(kfs, rotation_mode):
     if len(kfs) <= 1:
         return kfs
-    # prev = kfs[0]["rotation_euler"]
     # ret = [{"key": kfs[0]["key"],
     #         "rotation_euler": prev.copy()}]
     prev = kfs[0]
@@ -125,7 +124,6 @@ def euler_filter(kfs, rotation_mode):
 
         de = euler_distance(prev, e)
         dfe = euler_distance(prev, fe)
-        # print("distance: %s, flipped distance: %s Euler %s frame %s" % (de, dfe, kfs[i], i))
 
         if dfe < de:
             e = fe
@@ -141,8 +139,6 @@ def euler_filter(kfs, rotation_mode):
 def add_inbetweens(smartframes):
     inbetweens = []
     for i, frame in enumerate(smartframes[:-1]):
-        # if (smartframes[i+1] - frame) <= 1:
-        #     continue
         if (smartframes[i+1] - frame) <= 1:
             continue
             
@@ -150,7 +146,6 @@ def add_inbetweens(smartframes):
         inbetweens.append(round(frame + (smartframes[i+1] - frame)*2/3, 2))    
     inbetweens.sort()
 
-    # all_frames = sorted(self.frames + self.inbetweens)
     return inbetweens
 
 def set_auto_handles(fcurves, frame_range, time = None):
@@ -251,7 +246,6 @@ class FindRotationMode(bpy.types.Operator):
                 continue
             #get the transform from the original rot mode
             transform = rot_mode_to_channel(posebone.rotation_mode)
-            # data_path = posebone.path_from_id() + '.' + transform
             keyframes = motion_path.get_bone_keyframes(posebone, transform)
             smartframes = sorted(set(map(lambda x: round(x, 2), keyframes[::2])))
             #store all the euler rotations of all the different options
@@ -260,7 +254,6 @@ class FindRotationMode(bpy.types.Operator):
             for to_rot_mode in rotation_modes:
                 rot_mode = posebone.rotation_mode
                 obj = posebone.id_data
-                # fcurves = obj.animation_data.action.fcurves
                 fcurves = animdata.assigned_fcurves(obj)
                 new_rot_eulers = []
                 
@@ -269,9 +262,6 @@ class FindRotationMode(bpy.types.Operator):
                     new_rot = convert_rotation(posebone, fcurves, frame, to_rot_mode)                         
                     new_rot_eulers.append(new_rot)
                     
-                #apply Euler filter
-                # new_rot_eulers = euler_filter(new_rot_eulers, to_rot_mode)
-                
                 axis_eulers.update({to_rot_mode : new_rot_eulers})
                 #get a dictionary with only the mid axis values
                 mix_axis_index = axis_index[to_rot_mode[1]]
@@ -303,10 +293,7 @@ class FindRotationMode(bpy.types.Operator):
         row.label(text = 'Rotation modes listed from best to worst')
         for bonename, rot_modes in self.bone_rot_modes.items():
             row = layout.split(factor = 0.4)
-            # row.alignment = 'CENTER'
             row.label(text = 'bone' + bonename + ':', icon = 'BONE_DATA')
-            # row = layout.row()
-            # row.alignment = 'CENTER'
             rot_list = ''.join([rot + ', ' for rot in rot_modes])
             row.label(text = rot_list)
 
@@ -322,7 +309,6 @@ def convert_rotation(posebone, fcurves, frame, to_rot_mode):
     #get the transform from the original rot mode
     transform = rot_mode_to_channel(posebone.rotation_mode)
     data_path = posebone.path_from_id() + '.' + transform
-    # to_rot_mode = context.scene.animtoolbox.rotation_mode
     to_rot_mode_fcu = rot_mode_to_channel(to_rot_mode)
     
     #define array length
@@ -385,7 +371,6 @@ class ConvertRotationMode(bpy.types.Operator):
     def execute(self, context):
         scene = context.scene
         selected_bones = context.selected_pose_bones
-        # smartframes = set()
         
         to_rot_mode = scene.animtoolbox.rotation_mode
         to_rot_mode_fcu = rot_mode_to_channel(to_rot_mode)
@@ -409,11 +394,9 @@ class ConvertRotationMode(bpy.types.Operator):
             fcu_keyframes = dict()
             #get the transform from the original rot mode
             transform = rot_mode_to_channel(posebone.rotation_mode)
-            # data_path = posebone.path_from_id() + '.' + transform
 
             keyframes = motion_path.get_bone_keyframes(posebone, transform)
             
-            # rotation_mode_keyframes = emp.get_bone_keyframes(posebone, 'rotation_mode')
             self.switch_rot_mode_keyframes(obj, posebone)
 
             inbetweens = []
@@ -432,7 +415,6 @@ class ConvertRotationMode(bpy.types.Operator):
             
             #define array length
             to_rot_range = 3 if to_rot_mode_fcu == 'rotation_euler' else 4
-            # from_rot_range = 3 if len(posebone.rotation_mode) == 3 else 4
             
             #create or find he fcurves
             new_fcurves = []

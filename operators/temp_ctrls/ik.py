@@ -117,8 +117,6 @@ def pole_prop(self, context):
     
     tempctrl_shape_type(context.scene.btc, context)
     
-    # update_bone_color(context.scene.btc, self)
-
 def pole_posebone_update(chain, ctrls):
     '''update pole bone properties in the pole prop and add ik prop'''
     if not hasattr(chain, 'pole_bone_name'):
@@ -126,7 +124,6 @@ def pole_posebone_update(chain, ctrls):
     chain.pole_bone = session.rig.pose.bones[chain.pole_bone_name] 
     add_bone_setup_id(chain.pole_bone , False, 'POLE', 'CTRL', setup_id = chain.setup_id, org_id = chain.ik_ctrl.btc.org_id)
     chain.pole_bone.matrix = find_pole_vector(chain.base_bone, chain.ik_tip, chain.pole_bone)
-    # chain.pole_bone.scale = chain.ik_ctrl.scale
     chain.pole_bone.color.palette = bpy.context.scene.btc.color_set
     
     if chain.pole_bone not in ctrls:
@@ -183,7 +180,6 @@ def pole_offset(self, context):
             continue
         chain.pole_bone = session.rig.pose.bones[chain.pole_bone_name] 
         chain.pole_bone.matrix = find_pole_vector(chain.base_bone, chain.ik_tip, chain.pole_bone)
-        # chain.pole_bone.scale = chain.ik_ctrl.scale
 
 def add_ik_prop_edit(self, context):
     btc = context.scene.btc
@@ -277,7 +273,6 @@ def add_ik_prop(self, context):
         child_prop(self, context)
         
     tempctrl_shape_type(context.scene.btc, context)
-    # update_bone_color(context.scene.btc, self)
 
 class TempIK(SetupOperator, bpy.types.Operator):
     """Copy and bake the animation to temporary controls"""
@@ -285,9 +280,6 @@ class TempIK(SetupOperator, bpy.types.Operator):
     bl_label = "Bake_To_Temp_IK"
     bl_options = {'REGISTER', 'UNDO'}
 
-    # frame_start: bpy.props.IntProperty(name = 'Start', description="The start frame for the bake")
-    # frame_end: bpy.props.IntProperty(name = 'End', description="The end frame for the bake")
-    # ws_type: bpy.props.EnumProperty(name = 'Bake Location', description="Select which point on the bone to bake to", items = [('HEAD', 'Heads','Bake to the bones heads', 0), ('TAIL', 'Tails', 'Bake to the bones tails', 1)])
     con_back: bpy.props.BoolProperty(name = 'Constraint bones to Ctrls', description = "Constraint the selected bones back to the controls", default = True)
     
     use_hierarchies: bpy.props.BoolProperty(name = 'Keep Separate Hierarchies', description = "Use all the different hierarchies included in the selection", default = False)
@@ -309,7 +301,6 @@ class TempIK(SetupOperator, bpy.types.Operator):
         return poll_pose_bones(cls, context)
         
     def prepare(self, context):
-        # sec = time.time()
         obj = context.object
         
         if obj.type != 'ARMATURE':
@@ -367,8 +358,6 @@ class TempIK(SetupOperator, bpy.types.Operator):
         for hierarchy in hierarchies:
             session.ctrls, child_ctrls = add_control_bones(self, hierarchy, session.rig, root_ctrl) #, orient_world = self.orientation
             session.child_names = []
-            # for ctrl in ctrls:
-            #     add_bone_to_collection(rig, ctrl, col_name = 'ORG', visible = True)
             chain = IK_Chain(hierarchy, session.ctrls, root_ctrl)
             
             #if only one bone is selected in the chain then add an extra control automatically
@@ -395,7 +384,6 @@ class TempIK(SetupOperator, bpy.types.Operator):
         ctrl_names = []
         for chain in session.ik_chains:
             ctrl_names += [chain.ik_ctrl.name, chain.base_bone.name] if not btc.pole_target else [chain.ik_ctrl.name, chain.pole_bone.name]
-        # ctrl_names = [ctrl.name for ctrl in ctrls]
         
         if btc.root:
             session.root_name = root_update_edit()
@@ -440,7 +428,6 @@ class TempIK(SetupOperator, bpy.types.Operator):
         context.view_layer.update()
         pole_prop_pose(self, context)
         
-        # child_prop_pose(context)
         if context.scene.btc.child:
             child_prop(context.scene.btc, context)
         
@@ -450,7 +437,6 @@ class TempIK(SetupOperator, bpy.types.Operator):
         return None
 
     def finish(self, context):
-        # sec = time.time()
         btc = context.scene.btc
         controlled_objs = {item.controlled for item in context.scene.btc.ctrl_items if item.controlled}
         hidden_objs = {obj for obj in context.view_layer.objects if obj and obj.hide_get()}
@@ -523,7 +509,6 @@ class TempIK(SetupOperator, bpy.types.Operator):
                     pole_child.head = pole_bone.head
                     pole_child.tail = pole_bone.head + pole_length
 
-        # ik_chains = self.ik_chains
         constraints = []
         ################################## Switching to Pose Mode ##################################
         
@@ -536,7 +521,6 @@ class TempIK(SetupOperator, bpy.types.Operator):
             chain.ctrls_to_bake = [chain.ik_ctrl, chain.base_bone] if not btc.pole_target else [chain.ik_ctrl, chain.pole_bone, chain.base_bone]
 
             setup_id = chain.ik_ctrl.btc.setup_id
-            # org_id = chain.ik_ctrl.btc.org_id
             
             #assigning the bone setup
             if chain.parent:
@@ -646,7 +630,6 @@ class TempIK(SetupOperator, bpy.types.Operator):
         include_collections(included_collections, hidden_objs, self.temp_col, controlled_objs)
 
         session.clear()
-        # print('\nseconds\n', time.time() - sec)
         return {'FINISHED'}
     
     def draw(self, context):
@@ -682,9 +665,6 @@ class TempIK(SetupOperator, bpy.types.Operator):
             split.prop(btc, 'pole_offset', text = '')
 
         col.prop(btc, 'orientation')
-        # col.prop(self, 'use_hierarchies')
-        #col.prop(self, 'con_back')
-        #row = layout.row()
         layout.separator()
         row = layout.row()
         row.label(text = 'Add Hierarchy:')
@@ -692,12 +672,10 @@ class TempIK(SetupOperator, bpy.types.Operator):
         row.prop(context.scene.btc, 'root', text = 'Root Ctrl')
         row.prop(btc, 'child', text = 'Extra Child Ctrl')
         if context.scene.btc.root:
-            # row = box.row(align = True)
             row = layout.row()
             row.prop(context.scene.btc, 'root_object', text = '')
             if hasattr(context.scene.btc.root_object, 'type'):
                 if context.scene.btc.root_object.type == 'ARMATURE':
-                    # row = box.row(align = True)
                     row = layout.row()
                     row.prop_search(context.scene.btc, 'root_bone', context.scene.btc.root_object.pose, 'bones', text = '')
           
@@ -710,7 +688,6 @@ class TempIK(SetupOperator, bpy.types.Operator):
 class IK_Chain:
 
     def __init__(self, hierarchy, ctrls, root):
-        # self.ctrls = ctrls
         self.org_bones = hierarchy
         self.base_bone = ctrls[-1]
         self.ik_tip = ctrls[1] if len(ctrls) > 1 else ctrls[0]   
@@ -741,8 +718,6 @@ class IK_Chain:
             self.root_ctrl = rig.pose.bones[self.root_name]
         if hasattr(self, 'pole_bone_name'):
             self.pole_bone = rig.pose.bones[self.pole_bone_name]
-        # if hasattr(self, 'pole_bone_ref_name'):
-        #     self.pole_bone_ref = rig.pose.bones[self.pole_bone_ref_name]
         if hasattr(self, 'ik_child_ctrl_name'):
             self.ik_child_ctrl = rig.pose.bones[self.ik_child_ctrl_name]
         if hasattr(self, 'pole_child_ctrl_name'):

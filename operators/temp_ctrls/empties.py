@@ -45,9 +45,6 @@ class AddEmptyCtrls(bpy.types.Operator):
     bl_label = "Add_Empty_Ctrl"
     bl_options = {'REGISTER', 'UNDO'}
 
-    #Currently using this because of assign_setup_ids, can be removed later
-    # child: bpy.props.BoolProperty(name = 'Add Extra Child Ctrls', description = "Add an child control for an overlay control", default = False, update = child_prop)
-
     @classmethod
     def poll(cls, context):
         return poll_pose_bones(cls, context)
@@ -277,8 +274,6 @@ class BakeToEmpties(SetupOperator, bpy.types.Operator, WorldSpaceProperties):
         empty_root_prop(self, context)
         empty_child_prop(self, context)
 
-        # tempctrl_shape_type(self, context)
-        
         if not self.org_action:
             self.suggest('orientation', False)
         
@@ -340,7 +335,6 @@ class BakeToEmpties(SetupOperator, bpy.types.Operator, WorldSpaceProperties):
         
         #select which constraints are going to be added
         con_type = 'DAMPED_TRACK' if self.ws_type == 'TRACK' else 'COPY_TRANSFORMS'
-        #for empty, emptychild, bone in zip(empties, child_empties, selected_bones):
         for ctrl, bone in zip(session.ctrls, session.selected):
             #assigning also the setup
             if self.ws_type == 'TRACK':

@@ -36,7 +36,6 @@ def draw_text_callback_px(self, context):
     font_id = 0  # XXX, need to find out how best to get this.
     #fade in
     factor = 0.5
-    # print('drawing text ', self.text)
     try:
         if not self.fade_out_start:
             alpha = (self.timer.time_duration / self.fade_duration) * factor if not self.no_timer else factor
@@ -102,7 +101,6 @@ def update_notification(self, context, event, esc = False, fade_out = True):
         return {'FINISHED'}
     
     if event.type == 'TIMER':
-        # print('timer running in the bg', self.scale, self.rotate)
         #check if the fade in finished and remove the timer
         if self.timer.time_duration >= self.fade_duration:
             self.no_timer = True
@@ -114,15 +112,10 @@ def update_notification(self, context, event, esc = False, fade_out = True):
                 
                 context.window_manager.event_timer_remove(self.timer)
                 return {'FINISHED'}
-            # else:
-            #     redraw_areas(['VIEW_3D'])
             
             if (self.max_duration - self.timer.time_duration) <= self.fade_duration and not self.fade_out_start and fade_out:
                 self.fade_out_start = self.timer.time_duration + 0.001
             
-        # if self.timer.time_duration >= self.fade_duration and not self.fade_out_start:
-        #     self.fade_out_start = self.timer.time_duration + 0.001
-    
     return {'PASS_THROUGH'}
 
 def redraw_areas(areas):

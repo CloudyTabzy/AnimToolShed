@@ -37,7 +37,6 @@ def apply_handles(key, handle_r, handle_l):
 
 def selected_bones_filter(obj, fcu_data_path):
     if not bpy.context.window_manager.atb_ui.multikey.selectedbones:
-    #if not obj.als.onlyselected:
         return False
     if obj.mode != 'POSE':
         return True
@@ -47,21 +46,6 @@ def selected_bones_filter(obj, fcu_data_path):
     if fcu_data_path.split('].')[0]+']' not in bones and fcu_data_path not in transform_types:
         return True
 
-# def filter_properties(obj, fcu):
-#     'Filter the W X Y Z attributes of the transform properties'
-#     transform = fcu.data_path.split('"].')[1] if obj.mode == 'POSE' else fcu.data_path
-#     index = fcu.array_index
-#     if 'rotation' in transform:
-#         if transform == 'rotation_euler':
-#             index -= 1
-#         transform = 'rotation'
-#     transform = 'filter_' + transform
-#     if not hasattr(bpy.context.scene.multikey, transform):
-#         return False
-#     attr = getattr(bpy.context.scene.multikey, transform)
-#     #print(fcu.data_path, index, transform, attr[index])
-#     return True if attr[index] else False
-        
 def add_value(key, value):
     if key.select_control_point:
         #store handle values in relative to the keyframe value
@@ -299,47 +283,15 @@ class MultikeyProperties(bpy.types.PropertyGroup):
     randomness: bpy.props.FloatProperty(name="Randomness", description="Random Threshold of keyframes", default=0.1, min=0.0, max = 1.0, update = random_value)
     
     #filters
-    # filter_location: bpy.props.BoolVectorProperty(name="Location", description="Filter Location properties", default=(True, True, True), size = 3, options={'HIDDEN'})
-    # filter_rotation: bpy.props.BoolVectorProperty(name="Rotation", description="Filter Rotation properties", default=(True, True, True, True), size = 4, options={'HIDDEN'})
-    # filter_scale: bpy.props.BoolVectorProperty(name="Scale", description="Filter Scale properties", default=(True, True, True), size = 3, options={'HIDDEN'})
 
-# class FilterProperties(bpy.types.Operator):
-#     """Filter Location Rotation and Scale Properties"""
-#     bl_idname = "fcurves.filter"
-#     bl_label = "Filter Properties               W    X    Y    Z"
-#     bl_options = {'REGISTER', 'UNDO'}
-    
-#     def invoke(self, context, event):
-#         wm = context.window_manager
-#         return wm.invoke_props_dialog(self, width = 200)
-    
-#     def draw(self, context):
-#         layout = self.layout
-#         row = layout.row()
-#         row.label(text = 'Location')
-#         row.prop(context.scene.multikey, 'filter_location', text = '')
-#         row = layout.row()
-#         row.label(text = 'Rotation')
-#         row.prop(context.scene.multikey, 'filter_rotation', text = '')
-#         row = layout.row()
-#         row.label(text = 'Scale')
-#         row.prop(context.scene.multikey, 'filter_scale', text = '')
-    
-#     def execute(self, context):
-#         return {'CANCELLED'}
-      
 classes = (ScaleValuesOp, MULTIKEY_OT_Multikey)
-
-#register, unregister = bpy.utils.register_classes_factory(classes)
 
 def register():
     from bpy.utils import register_class
     for cls in classes:
         register_class(cls)
-    # bpy.types.Scene.animtoolbox.multikey = bpy.props.PointerProperty(type = MultikeyProperties, options={'LIBRARY_EDITABLE'}, override = {'LIBRARY_OVERRIDABLE'})
 
 def unregister():
     from bpy.utils import unregister_class
     for cls in classes:
         unregister_class(cls)
-    # del bpy.types.Scene.animtoolbox.multikey                       

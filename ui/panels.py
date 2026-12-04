@@ -30,14 +30,12 @@ class ANIMTOOLBOX_PT_Panel:
     bl_space_type = "VIEW_3D"
     bl_region_type = "UI"
     bl_category = "Animation"
-    #bl_options = {"DEFAULT_CLOSED"}
     
     @classmethod
     def poll(cls, context):
         return context.object is not None
 
 class ANIMTOOLBOX_PT_MainPanel(ANIMTOOLBOX_PT_Panel, bpy.types.Panel):
-    #bl_category = "Animation"
     bl_label = "AnimToolBox"
     bl_idname = "ANIMTOOLBOX_PT_MainPanel"
     bl_options = {"DEFAULT_CLOSED"}
@@ -52,7 +50,6 @@ class ANIMTOOLBOX_PT_MainPanel(ANIMTOOLBOX_PT_Panel, bpy.types.Panel):
             return
 
 class TEMPCTRLS_PT_Panel(ANIMTOOLBOX_PT_Panel, bpy.types.Panel):
-    #bl_category = "Animation"
     bl_label = "Temp Controls"
     bl_idname = "TEMPCTRLS_PT_Panel"
     bl_parent_id = 'ANIMTOOLBOX_PT_MainPanel'
@@ -69,7 +66,6 @@ class TEMPCTRLS_PT_Panel(ANIMTOOLBOX_PT_Panel, bpy.types.Panel):
             return
         custom_icons = preview_collections["main"]
         oven_icon = custom_icons["oven"]
-        # row = layout.row()
         ui = context.window_manager.atb_ui
         layout = self.layout
         box = layout.box()
@@ -77,27 +73,19 @@ class TEMPCTRLS_PT_Panel(ANIMTOOLBOX_PT_Panel, bpy.types.Panel):
         row = col.row()
         row.operator('anim.bake_to_ctrl', text="WorldSpace Ctrls", icon ='WORLD') #
         row.operator('anim.add_empty_ctrl', text="", icon ='EMPTY_AXIS')
-        # col.operator('anim.worldspace_cursor', text="WorldSpace Cursor Ctrls", icon ='ORIENTATION_CURSOR')
         col.operator('anim.bake_to_temp_fk', text="Temp FK Ctrls", icon = 'BONE_DATA')
         col.operator('anim.bake_to_temp_ik', text="Temp IK Ctrls", icon = 'CON_KINEMATIC')
         
-        # layout.separator(factor = 0.1)
-        # box = layout.box()
         row = box.row()
         row.operator('anim.link_temp_chains', text="Link Temp Chains", icon = 'DECORATE_LINKED')
         row.prop(btc, 'linksettings', text = '', icon = 'SETTINGS')
         
         if btc.linksettings:
-            # insidebox = box.box()
             row = box.row()
             row.label(text = 'Link to Active Chain: ') 
             row.prop(btc, 'link_to', text = '')
             row = box.row()
             row.operator('anim.unlink_temp_chains', text="UnLink Temp Chains", icon = 'UNLINKED')
-            # row = insidebox.row()
-            # row.label(text = 'Link from Chain: ') 
-            # row.prop(btc, 'link_from', text = '') 
-        # layout.separator(factor = 0.1)
         
         box = layout.box()
         row = box.row()
@@ -106,20 +94,13 @@ class TEMPCTRLS_PT_Panel(ANIMTOOLBOX_PT_Panel, bpy.types.Panel):
         
         box = layout.box()
         row = box.row()
-        # row.operator('anim.bake_constrained_bones', text="Quick Bake", icon = 'REC')
         row.operator('anim.bake_temp_ctrls', text="Bake Temp Ctrls", icon_value = oven_icon.icon_id)
         row.prop(btc, 'bakesettings', text = '', icon = 'SETTINGS')
         
         if btc.bakesettings:
             insidebox = box.box()
-            # split = insidebox.split(factor = 0.9)
-            # split.prop(btc, 'smartbake', text = 'Smart Bake')
-            # split.operator('fcurves.filter_ui', icon ='FILTER', text = '')
-            # if btc.smartbake:
-            #     row.prop(btc, 'inbetween_keyframes')
             split = insidebox.split(factor = 0.3)
             split.label(text = 'Bake To:')
-            # split.split(factor = 0.9)
             split_2 = split.split(factor = 0.9)
             split_2.prop(btc, 'target', text = '')
             split_2.operator('fcurves.filter_ui', icon ='FILTER', text = '')
@@ -170,22 +151,11 @@ class TEMPCTRLS_PT_Panel(ANIMTOOLBOX_PT_Panel, bpy.types.Panel):
         
         box = layout.box()
         row = box.row()
-        # row = layout.row()
         
-        # row.prop(obj.animtoolbox, 'influence', text = 'Influence', slider = True)
         ctrl = obj.animtoolbox.controller if obj.animtoolbox.controller else obj
         if ctrl:
             enabled_icon = 'HIDE_OFF' if ctrl.animtoolbox.ctrls_enabled else 'HIDE_ON'
             row.prop(ctrl.animtoolbox, 'ctrls_enabled', text ='Temp Ctrls On/Off', icon = enabled_icon)
-        # row = box.row()
-        # row.prop(ui, 'temp_ctrls_switch', icon = 'RESTRICT_VIEW_OFF', text = '')
-        # row.label(text = 'Temp Ctrls Switch: ')
-        # row.prop(btc, 'target', text = '', icon = 'MOD_ARMATURE', icon_only = True)
-        # if ui.temp_ctrls_switch:
-        #     # split = layout.split(factor = 0.225)
-        #     row = box.row()
-        #     row.operator('anim.enable_tempctrls', text="On" , icon = 'HIDE_OFF')#icon = 'CONSTRAINT_BONE'
-        #     row.operator('anim.disable_tempctrls', text="Off", icon = 'HIDE_ON')
 
         box.separator(factor=0.1)
         row = box.row()
@@ -197,7 +167,6 @@ class TEMPCTRLS_PT_Panel(ANIMTOOLBOX_PT_Panel, bpy.types.Panel):
             row.prop(btc, 'shape_size', slider = False)
             row.prop(btc, 'shape_type', text = '')
             row = layout.row()
-            # split.label(text = 'Theme Color: ')
             row.prop(btc, 'color_set', text = '')
         
         layout.separator()
@@ -231,7 +200,6 @@ class ANIMTOOLBOX_PT_Tools(ANIMTOOLBOX_PT_Panel, bpy.types.Panel):
         filter_depress = False  if atb.filter_name == '' else True
         row.operator('fcurves.filter_ui', icon ='FILTER', text = filter_text, depress = filter_depress)
         layout.separator()
-        #layout.operator('anim.keyframes_offset', text="Offset Keyframes", icon = 'NEXT_KEYFRAME')
         split = layout.split(factor = 0.9)
         split.prop(context.scene.animtoolbox, 'keyframes_offset', slider = True)
         split.operator('anim.apply_keyframes_offset', text="", icon_value = custom_icons["apply"].icon_id)
@@ -245,10 +213,6 @@ class ANIMTOOLBOX_PT_Tools(ANIMTOOLBOX_PT_Panel, bpy.types.Panel):
         layout.separator(factor = 0.5)
         
         box = layout.box()
-        # icon = 'DOWNARROW_HLT' if ui.copy_paste_matrix is True else 'RIGHTARROW_THIN'
-        # split = box.split(factor = 0.9)
-        # split.prop(ui, 'copy_paste_matrix', icon_value = custom_icons["copy_matrix"].icon_id, text = 'Copy Paste Matrices')
-        # split.operator('fcurves.filter', icon ='FILTER', text = '')
         row = box.row()
         row.prop(ui, 'copy_paste_matrix', icon_value = custom_icons["copy_matrix"].icon_id, text = 'Copy Paste Matrices')
         if ui.copy_paste_matrix:
@@ -271,10 +235,6 @@ class ANIMTOOLBOX_PT_Tools(ANIMTOOLBOX_PT_Panel, bpy.types.Panel):
                 layout.separator(factor = 0.5)
         
         box = layout.box()
-        # icon = 'DOWNARROW_HLT' if ui.Inbetweens is True else 'RIGHTARROW_THIN'
-        # split = box.split(factor = 0.9)
-        # split.prop(ui, 'Inbetweens', icon_value = custom_icons["sliders"].icon_id, text = 'Blendings / Inbetweens')
-        # split.operator('fcurves.filter', icon ='FILTER', text = '')
         row = box.row()
         row.prop(ui, 'Inbetweens', icon_value = custom_icons["sliders"].icon_id, text = 'Blendings / Inbetweens')
         
@@ -285,10 +245,8 @@ class ANIMTOOLBOX_PT_Tools(ANIMTOOLBOX_PT_Panel, bpy.types.Panel):
             col.prop(ui, 'blend_mirror', slider = True)
         
         layout.separator(factor = 1)
-        # my_icon = custom_icons["rotations"]
         split = layout.split(factor = 0.6)
         split.operator("anim.convert_rotation_mode", icon = 'DRIVER_ROTATIONAL_DIFFERENCE', text = 'Convert Rotation To')
-        # split.operator("anim.convert_rotation_mode", text = 'Convert Rotation To', icon_value = my_icon.icon_id)
         split = split.split(factor = 0.3)
         split.operator("anim.find_rotation_mode", icon = 'VIEWZOOM', text = '')
         split.prop(context.scene.animtoolbox, 'rotation_mode', text = '')
@@ -297,9 +255,6 @@ class MULTIKEY_PT_Panel(ANIMTOOLBOX_PT_Panel, bpy.types.Panel):
     """Add random value to selected keyframes"""
     bl_label = "Multikey"
     bl_idname = "MULTIKEY_PT_Panel"
-    # bl_space_type = 'VIEW_3D'
-    # bl_region_type = 'UI'
-    # bl_category= 'Animation'
     bl_parent_id = 'ANIMTOOLBOX_PT_Tools'
     bl_options = {"DEFAULT_CLOSED"}
     
@@ -312,11 +267,8 @@ class MULTIKEY_PT_Panel(ANIMTOOLBOX_PT_Panel, bpy.types.Panel):
         custom_icons = preview_collections["main"]
         layout = self.layout
         ui = context.window_manager.atb_ui
-        # layout.separator()
         split = layout.split(factor=0.1, align = True)
         split.prop(ui.multikey, 'selectedbones', icon_value = custom_icons["selected_bones"].icon_id, text = '')
-        # split = split.split(factor=0.1, align = True)
-        #split.operator('fcurves.filter', icon ='FILTER', text = '')
         split.operator("animtoolbox.multikey", icon = 'ACTION_TWEAK')
         layout.separator()
         row = layout.row(align = True)
@@ -367,14 +319,12 @@ class ANIMTOOLBOX_PT_Display(ANIMTOOLBOX_PT_Panel, bpy.types.Panel):
 
             split = box.split(factor = 0.4)
             split.label(text ='Frame Range')
-            # row.prop(scene.animtoolbox, 'mp_frame_range', text = '')
             
             split.prop(emp, 'frame_range', text = '')
             if emp.frame_range == 'MANUAL':
                 row = box.row()
                 row.prop(emp, 'frame_start', text = 'Start')
                 row.prop(emp, 'frame_end', text = 'End')
-                # row.operator("anim.markers_bakerange", icon = 'MARKER', text ='', depress = scene.animtoolbox.bake_frame_range)
                 
             elif emp.frame_range == 'AROUND':
                 row = box.row()
@@ -418,13 +368,11 @@ class ANIMTOOLBOX_PT_Display(ANIMTOOLBOX_PT_Panel, bpy.types.Panel):
             split.prop(emp, 'channels', text ='')
             row = box.row()
             row.prop(emp, 'camera_space', icon = 'CON_CAMERASOLVER')
-            #row = box.row()
             row.prop(emp, 'cursor_offset', icon = 'PIVOT_CURSOR')
             box.separator(factor = 0.05)
             row = box.row()
             row.operator('anim.go_to_keyframe', icon = 'NEXT_KEYFRAME')
             box.separator(factor = 0.05)
-            # split = box.split(factor = 0.75)
             row = box.row()
             row.prop(emp, 'select_circle', text = 'Selection Brush', icon = 'MESH_CIRCLE')
             row = box.row()
@@ -438,11 +386,6 @@ class ANIMTOOLBOX_PT_Display(ANIMTOOLBOX_PT_Panel, bpy.types.Panel):
             elif emp.smooth:
                 row.prop(emp, 'smooth_strength', text = '')
                 row.prop(emp, 'radius', text = '')
-            # row = box.row()
-            # row.prop(context.preferences.addons[__package__].preferences, 'keyframes_range', text = 'Keyframe Distance Range')
-            # if context.object is None:
-            #     return
-                # row.operator("anim.markers_bakerange", icon = 'MARKER', text ='', depress = scene.animtoolbox.bake_frame_range)
 
 class RIGGERTOOLBOX_PT_Panel(ANIMTOOLBOX_PT_Panel, bpy.types.Panel):
     bl_label = "Rigger Toolbox"

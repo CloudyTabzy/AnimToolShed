@@ -127,7 +127,6 @@ def update_cursor_matrix(context):
         item = context.object
         selected_items = context.selected_objects
         
-    # for bone in selected_bones:
     if len(selected_items) > 1:
         #multiple selection cursor is relative to the center of all the selections
         item_matrix = get_matrix_avg(selected_items)
@@ -177,7 +176,6 @@ def assign_relative_cursor_prop(context):
         selected_items = context.selected_objects
         item_selection = selection.tracked_objects()
         
-    # cursor_matrix = context.scene.cursor.matrix
     #Assigning the Matrix property
     if selected_items:
         assign_relative_matrix(context, selected_items)
@@ -207,11 +205,7 @@ class RelativeCursor(bpy.types.Operator):
     bl_options = {'REGISTER', 'UNDO'}
     
     def execute(self, context):
-        # atb = context.scene.animtoolbox
         ui = context.window_manager.atb_ui
-        # relative_cursor = ui.relative_cursor
-        # obj = context.object
-        # selected_bones = context.selected_pose_bones
         
         
         #Turn off, remove the handlers

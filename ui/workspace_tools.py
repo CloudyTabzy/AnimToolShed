@@ -38,7 +38,6 @@ class KeyframeOffsetTool(bpy.types.WorkSpaceTool):
     bl_icon = (Path(ICONS_DIR) / "ops.anim.keyframe_offset").as_posix()
     bl_keymap = (
         ('anim.keyframe_offset', {'type': 'LEFTMOUSE', 'value': 'CLICK_DRAG'}, None),
-        # ('anim.select_keyframes_offset', {'type': 'LEFTMOUSE', 'value': 'CLICK', 'shift': True}, None),
         ('anim.apply_keyframes_offset', {'type': 'LEFTMOUSE', 'value': 'CLICK', 'ctrl': True, 'alt': True}, None),
 
         ('view3d.select_box', {'type': 'LEFTMOUSE', 'value': 'CLICK_DRAG', 'shift': True}, {'properties': [('mode', 'ADD')]}), 

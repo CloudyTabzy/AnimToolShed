@@ -28,10 +28,6 @@ class BtcSelections(bpy.types.Operator):
     bl_label = "Selections"
     bl_options = {'REGISTER', 'UNDO'}
 
-    # @classmethod
-    # def poll(cls, context):
-    #     return context.object.type == 'ARMATURE'
-
     def execute(self, context):
         obj = context.object
         scene = context.scene
@@ -120,7 +116,6 @@ class BtcSelections(bpy.types.Operator):
                         if not '_to_Ctrl' in con.name:
                             continue
                         if con.target in ctrl_objs and scene.btc.selection == 'RELATIVE_CONSTRAINED':
-                            #bone.select = True if not con.subtarget or con.subtarget in ctrl_bones else False
                             if not con.subtarget or con.subtarget in ctrl_bones:
                                 bone.select = True
                         elif scene.btc.selection == 'CONSTRAINED':

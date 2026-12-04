@@ -61,13 +61,10 @@ def smartbake_to_ctrls(context, self, posebones, ctrls, ctrl_rig = None, distanc
     frame_current = scene.frame_current
     smartfcus = dict()
     smartframes = set()
-    # merged_smartfcus = dict()
-    #baked_ctrls = []
     #Store all the fcurves data and the frame count
     for posebone, ctrl_bone in zip(posebones, ctrls):
         #Boolean to check if an fcurve was found
         org_rig = posebone.id_data
-        # id = posebone.btc.setup_id
         path = posebone.path_from_id()
         if not ctrl_rig:
             ctrl_rig = org_rig.animtoolbox.controller
@@ -165,7 +162,6 @@ def smartbake_to_ik(context, posebones, chain, sb):
     obj_actions = dict()
 
     for bone in chain.org_bones:
-        # if scene.btc.bake_layers:
         get_bone_layers_actions(bone, actions)
         obj = bone.id_data
         if obj.animation_data.action:
@@ -227,7 +223,6 @@ def smartbake_to_ik(context, posebones, chain, sb):
                 smartfcurve.add_interpolations()
                 smartfcus.update({(fcu.data_path, fcu.array_index) : smartfcurve})
 
-    # smartframes = sorted([round(frame, 2) for frame in smartframes])
     smartbake_write_keyframes(scene, smartframes, smartfcus, chain, bake_ctrls = True)
      
     add_interpolations(smartfcus)
@@ -247,7 +242,6 @@ def get_ctrl_matrix(bone, fcu, smartfcurve, chain, bones_matrices, bones_goals =
         if bone.btc.setup == 'POLE' and chain:
             if not 'location' in fcu.data_path:
                 return False
-            # bone.matrix.translation = find_pole_vector(chain.base_bone, chain.ik_tip, bone).translation
             matrix = find_pole_vector(chain.base_bone, chain.ik_tip, bone)
             bones_matrices.update({bone : matrix.copy()})
             return True
@@ -373,7 +367,6 @@ def smartbake_write_keyframes(scene, smartframes, smartfcus, chain = None, bake_
 def write_keyframes(scene, smartframes, smartfcus, chain, bake_ctrls, posebones):
     #Store the matrix of a bone in case it needs an extra iteration because of constraints
     #Need to update the object as well in case of using empties
-    # starttime = time.time()
     constrained = get_constrained_bones(smartfcus)
     posebones = set(posebones)
     #the keys of the F-curves that can take them in one go, the rest go through keyframe_insert
@@ -421,7 +414,6 @@ def write_keyframes(scene, smartframes, smartfcus, chain, bake_ctrls, posebones)
             for p_bone in parent_posebones:
                 #Get the rest of the bones to check if they are children of the current pasted bone
                 bones = set(bones_matrices.keys()).difference(pasted_bones)
-                # print('bones that are left in set parents ', frame, [bone.name for bone in bones])
                 anim_tools.paste_bone_matrix(p_bone, bones_matrices[p_bone], constrained, bones, x_filter = False, goal = bones_goals.get(p_bone))
                 pasted_bones.add(p_bone)
     
@@ -535,7 +527,6 @@ def write_keyframes(scene, smartframes, smartfcus, chain, bake_ctrls, posebones)
         #apply the saved extrapolation
         smartfcurve.fcu.extrapolation = smartfcurve.extrapolation
         
-        # keyframes = smartfcurve.fcu.keyframe_points
         if not smartfcurve.interpolations:
             continue
         
@@ -556,8 +547,6 @@ def write_keyframes(scene, smartframes, smartfcus, chain, bake_ctrls, posebones)
             
     wm.progress_end()
         
-    # print('writing keyframes time 0.7.7', time.time() - starttime)
-
 def fit_handles(p0, p1, p2, p3, t1, t2):
     '''The two inner control values of the cubic bezier that starts at p0, ends at p3
     and passes through p1 at t1 and through p2 at t2 (0 < t1 < t2 < 1)'''
@@ -630,8 +619,6 @@ def add_interpolations(smartfcus):
             else:
                 i += 1
         
-        # fcu.update()
-
 def smartbake(context, org_action, posebones, ids):
     '''Smart Bake back to the original controls'''
 
@@ -651,7 +638,6 @@ def smartbake(context, org_action, posebones, ids):
         #if the bone is not part of the setup ids then skip
         if setup_id not in ids:
             continue
-        # find_fcu = False
         path = posebone.path_from_id()
 
         if 'EMPTY' in posebone.btc.setup:
@@ -688,10 +674,6 @@ def smartbake(context, org_action, posebones, ids):
                         smartfcurve.fcu = org_fcu
                         #Add frames from other smartfcurves, need to check if I need to move this after the first iteration
                         org_action_fcus.add((org_fcu.data_path, org_fcu.array_index))
-
-                #clean the fcurve in case there are issues with the fcurve like double keyframes
-                # if action == org_action:
-                #     fcurves_remove_keys(scene.btc, fcu)
 
                 fcu.select = True
                 fcu.hide = False
@@ -731,7 +713,6 @@ def smartbake(context, org_action, posebones, ids):
             for ctrl_action in ctrl_actions:
                 #iterate over ctrl rig fcurves
                 fcurves = animdata.fcurves_of(ctrl_rig, ctrl_action)
-                # for ctrl_path in ctrl_paths:
                 for ctrl_fcu in fcurves:
                     #find the fcurve
                     if ctrl_path not in ctrl_fcu.data_path:

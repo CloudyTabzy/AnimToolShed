@@ -185,7 +185,6 @@ def child_prop(self, context):
     '''Add or remove child ctrls using the property in the ui panel'''
     if not session.active:
         return
-    # rig = self.rig
     
     if session.rig.mode != 'EDIT':
         bpy.ops.object.mode_set(mode = 'EDIT')
@@ -221,7 +220,6 @@ def flip_prop(self, context):
         for ctrl, bone in zip(session.ctrls, session.selected):
             ctrl_edit = session.rig.data.edit_bones[ctrl.name]
             bone_matrix = get_bone_matrix(bone.bone)
-            # bone_edit = bone.id_data.data.edit_bones[bone.name]
             ctrl_edit.matrix = bone_matrix
             if self.child:
                 child_name = session.child_names[session.ctrls.index(ctrl)]
@@ -277,7 +275,6 @@ def root_update_edit():
         root_ctrl = add_root_bone(session.rig)
         if root_ctrl:
             session.root_name = root_ctrl.name
-        # move_root_editbone(root_ctrl)
     else:
         root_ctrl= session.rig.data.edit_bones[session.root_name]
     
@@ -380,16 +377,12 @@ def root_prop(self, context):
     if self.root:
         root_update(self, context)
         tempctrl_shape_type(self, context)
-        # root_ctrl.color.palette = context.scene.btc.color_set
         return
     
     #elif not self.root then remove the root bone
     if context.mode != 'EDIT':
         bpy.ops.object.mode_set(mode = 'EDIT')
         
-    # if not root_name:
-    #     root_name = next((bone.name for bone in rig.pose.bones if bone.btc.setup == 'ROOT'), None)
-    # else:
     root_ctrl = session.rig.data.edit_bones.get(session.root_name) if session.root_name else None
     
     if not root_ctrl: 
@@ -433,9 +426,6 @@ def copy_setup_properties(target, source):
     target.btc.setup = source.btc.setup
     target.btc.setup_id = source.btc.setup_id
     target.btc.org_id = source.btc.org_id
-    # target.btc.org = source.btc.org
-    # target.rotation_mode = source.rotation_mode
-    # target.matrix = source.matrix
 
 def assign_setup_ids(self, context, ctrls, selected, child_ctrls, setup, setup_id):
     '''Assign Ids and properties in Pose mode'''
@@ -466,11 +456,8 @@ def assign_setup_ids(self, context, ctrls, selected, child_ctrls, setup, setup_i
 
         add_bone_setup_id(ctrl, False, setup, 'CTRL', setup_id , org_id)
 
-        # add_bone_setup_id(bone, False, setup, 'NONE',  setup_id, org_id)
-
         if self.child and child_ctrls:
             child_ctrl = child_ctrls[ctrls.index(ctrl)]
-            # child_ctrl = ctrl.children[0]
             child_ctrl.color.palette = context.scene.btc.color_set
             add_bone_setup_id(child_ctrl, True, setup, 'CTRL', setup_id, org_id)
             
@@ -516,7 +503,6 @@ def cancel_tempctrls(context):
     controllers, controlled_objs = get_controllers_controlled(context)
     remove_selected(context, session.setup_ids, controllers)
     remove_org_bone_id(session.selected, session.setup_ids)
-    # remove_ctrls(context)
     remove_collection()
     switch_to_original_obj(context, controlled_objs)
 

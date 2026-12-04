@@ -44,8 +44,6 @@ def find_empty_ctrl(context, posebone):
 
 def add_bone_setup_id(bone, child = False, setup = 'NONE', org ='CTRL', setup_id = 0, org_id = 0):
     #add the properties to the bone
-    # if setup_id and bone.btc.setup_id and setup_id != bone.btc.setup_id:
-    #     return
     bone.btc.setup_id = setup_id
     bone.btc.org_id = org_id
     bone.btc.setup = setup
@@ -132,7 +130,6 @@ def get_controllers_controlled(context):
         
         clean_empty_ctrl_items(context.scene)
         selected_objects = get_relative_selected_objects(context) if select_filter =='RELATIVE' else context.selected_objects
-        # selected_objects = context.selected_objects if len(context.selected_objects) else [context.object]
         for obj in selected_objects:
             if obj is None:
                 continue
@@ -238,7 +235,6 @@ def get_bone_ids(context, id = 'setup_id'):
         clean_empty_ctrl_items(context.scene)
         objs = [obj for item in scene.btc.ctrl_items for obj in (item.controlled, item.controller)]
         #get all bones from the object that are selected and are ctrl or controlled
-        #ids = {getattr(bone.btc, id) for obj in objs if obj in selected_objects for bone in obj.pose.bones if getattr(bone.btc, id)}
         ids = set()
         for obj in objs:
             if obj not in selected_objects:
