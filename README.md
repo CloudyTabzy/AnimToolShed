@@ -149,6 +149,10 @@ Version 0.2.0, December 2026:
     whenever the constraints allow it, also when the rig is not at the world
     origin.
   - What was copied survives an undo and a change of scene.
+  - Pasting several bones where one has a constraint ends with every bone at
+    its copied matrix, also when its parent or the bone its constraint
+    follows is pasted with it. Before, such a bone could end far off and be
+    reported as held back by its constraint.
   - When constraints keep a bone or an object from the pasted pose, a warning
     names it and says how far off it stayed. Temp Ctrls warn the same way when
     a bone could not follow its controller during the bake back.

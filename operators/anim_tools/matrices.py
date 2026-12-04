@@ -625,11 +625,48 @@ def reverse_childof_constraint(source, matrix_source, constrained = None):
     return matrix_basis
 
 def reorder_bones_matrices(bones_matrices, constrained):
-    #Reordering the bones, so that we apply first the matrix offset to the constrained bones
-    re_bones_matrices = {bone: matrix for bone, matrix in bones_matrices.items() if bone in constrained}
-    re_bones_matrices.update({bone: matrix for bone, matrix in bones_matrices.items() if bone not in constrained})
+    '''The bones in the order to paste them: each one after the pasted bones it depends on, its parents and the
+    targets of its constraints, and otherwise in the order they came. A matrix is set against the evaluated pose of
+    the parents, and a constrained bone is settled against the pose of its targets, so those have to be pasted
+    first. Bones that depend on each other in a loop keep their order'''
+    items = list(bones_matrices)
+    pasted = set(items)
+    position = {item: index for index, item in enumerate(items)}
 
-    return re_bones_matrices
+    def depends_on(item):
+        found = set()
+        parent = item.parent
+        while parent is not None:
+            found.add(parent)
+            parent = parent.parent
+        for con in item.constraints:
+            target = getattr(con, 'target', None)
+            if target is None:
+                continue
+            subtarget = getattr(con, 'subtarget', '')
+            if subtarget and target.pose is not None:
+                found.add(target.pose.bones.get(subtarget))
+            else:
+                found.add(target)
+        found.discard(item)
+        return sorted(found.intersection(pasted), key = position.get)
+
+    ordered = []
+    visiting, done = set(), set()
+
+    def visit(item):
+        if item in done or item in visiting:
+            return
+        visiting.add(item)
+        for other in depends_on(item):
+            visit(other)
+        visiting.discard(item)
+        done.add(item)
+        ordered.append(item)
+
+    for item in items:
+        visit(item)
+    return {item: bones_matrices[item] for item in ordered}
 
 def paste_bone_matrix(bone, matrix_copied, constrained, bones = (), x_filter = True, goal = None):
     '''Give a bone or an object its matrix.
