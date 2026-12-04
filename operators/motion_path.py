@@ -1962,23 +1962,43 @@ def deserialize_dict(serialized):
             data[key] = value
     return data
 
-# @persistent
+class PathFlags:
+    '''Notes that handlers and property callbacks leave for the running motion path.
+
+    They are called by Blender and cannot reach the operator, so they raise a
+    flag here and the operator picks it up in its next modal step.'''
+
+    def __init__(self):
+        self.frame_range_owner = None   # message bus owner for the scene frame range
+        self.names_owner = None         # message bus owner for object and bone names
+        self.clear()
+
+    def clear(self):
+        self.undo = False                # an undo or redo happened
+        self.anim_update = False         # an action changed
+        self.layers_update = False       # something with NLA tracks changed
+        self.frame_range_update = False  # the frame range, or the option that picks it, changed
+        self.names_update = False        # an object or bone was renamed
+        self.velocity_update = False     # the velocity colors have to be worked out again
+        self.handle_type = None          # handle type chosen for the selected keys
+        self.interpolation = None        # interpolation chosen for the selected keys
+
+flags = PathFlags()
+
 def mp_value_update(scene, depsgraph):
     '''dependency handler to use to avoid modal operator repeating on every mouse move, 
     updating only on action change'''
-    global anim_update
-    global layers_update
     # Check if any animation data was updated
     for update in depsgraph.updates:
         # Check if this update is specifically about animation data
         if hasattr(update.id, 'bl_rna'):
             # Check for Action updates
             if isinstance(update.id, bpy.types.Action):
-                anim_update = True
+                flags.anim_update = True
 
         if hasattr(update.id, 'animation_data') and update.id.animation_data:
             if update.id.animation_data.nla_tracks:
-                layers_update = True
+                flags.layers_update = True
 
 # def mp_frame_change(self, context):
 #     '''dependency handler to use to avoid modal operator repeating on every mouse move'''
@@ -1987,19 +2007,16 @@ def mp_value_update(scene, depsgraph):
 
 def mp_redo_update(self, context):
     '''dependency handler to use during redo'''
-    global undo
-    undo = True
+    flags.undo = True
 
 def mp_undo_update(self, context):
     '''dependency handler to use during undo'''
-    global undo
-    undo = True
+    flags.undo = True
 
 def mp_undo_check(self, context):
-    global undo
-    if not undo:
+    if not flags.undo:
         return False
-    undo = False
+    flags.undo = False
     
     if len(context.scene.emp.selected_keyframes):
         self.bones_selected_keyframes = deserialize_dict(context.scene.emp.selected_keyframes)
@@ -2058,23 +2075,39 @@ class MotionPathOperator(bpy.types.Operator):
         return bpy.context.preferences.addons[ADDON_PACKAGE].preferences.keyframes_range
     
     def invoke(self, context, event):
-        scene = context.scene
-        emp = scene.emp
+        emp = context.scene.emp
 
+        #The button is a toggle, the running operator stops in its next modal step
         if emp.motion_path:
             emp.motion_path = False
             return {'CANCELLED'}
+
+        negative_frames = context.preferences.edit.use_negative_frames
+        try:
+            return self.start(context, event)
+        except Exception as e:
+            #Nothing of a start that failed halfway is left behind
+            traceback.print_exc()
+            emp.motion_path = False
+            quit_mp(self, context)
+            context.preferences.edit.use_negative_frames = negative_frames
+            self.report({'ERROR'}, str(e) + '. The Motion Path could not start')
+            return {'CANCELLED'}
+
+    def start(self, context, event):
+        '''Collect the animation of the selection and start drawing. Raises when something is missing'''
+        scene = context.scene
+        emp = scene.emp
 
         if context.selected_pose_bones is None and context.selected_objects is None:
             emp.motion_path = False
             return {'CANCELLED'}
         emp.motion_path = True
 
-        global undo, handle_type, interpolation
 
-        undo = False
-        handle_type = None
-        interpolation = None
+        flags.undo = False
+        flags.handle_type = None
+        flags.interpolation = None
         
         self.window = context.window        
         self.show_overlays = True
@@ -2249,11 +2282,10 @@ class MotionPathOperator(bpy.types.Operator):
         self.current_bones_keys = get_current_bones_keys(self, context)
         self.obj_layer_properties = get_layer_properties(self.items)
 
-        global anim_update, frame_range_update, names_update, layers_update
-        anim_update = True
-        layers_update = False
-        frame_range_update = False
-        names_update = False
+        flags.anim_update = True
+        flags.layers_update = False
+        flags.frame_range_update = False
+        flags.names_update = False
         subscribe_to_names(emp)
 
         if emp.frame_range == 'SCENE':
@@ -2263,16 +2295,12 @@ class MotionPathOperator(bpy.types.Operator):
         get_mp_points(self, context)
         update_keyframe_coords(self)
         if emp.vis_type == 'VELOCITY':
-            global velocity_update
-            velocity_update = False
+            flags.velocity_update = False
             calculate_velocities(self, context)
         #return negative frame range to what it was
         if context.preferences.edit.use_negative_frames != nfr: 
             context.preferences.edit.use_negative_frames = nfr
 
-        #assign the draw handler
-        context.window_manager.modal_handler_add(self)
-        
         #If overlays are turned off then skip drawing
         if self.mp_vis: 
             self._handle = bpy.types.SpaceView3D.draw_handler_add(draw_motionpath_callback_px, (self, context,), 'WINDOW', 'POST_VIEW')
@@ -2288,6 +2316,8 @@ class MotionPathOperator(bpy.types.Operator):
             # Tools.redraw_areas(['VIEW_3D'])
 
         bpy.ops.ed.undo_push(message = 'Initialize Motion Path')
+        #The last step: once the modal handler is added the operator has to keep running
+        context.window_manager.modal_handler_add(self)
         return {'RUNNING_MODAL'}
     
     
@@ -2318,7 +2348,6 @@ class MotionPathOperator(bpy.types.Operator):
         
         
         try:
-            global anim_update
             
             if mp_undo_check(self, context):
                 return {'PASS_THROUGH'}
@@ -2411,7 +2440,7 @@ class MotionPathOperator(bpy.types.Operator):
                 self.current_selected_items = context.selected_pose_bones
                 return {'PASS_THROUGH'}
             
-            anim_update = False
+            flags.anim_update = False
             
             mp_handles_on_off(self, context)
                 
@@ -2657,12 +2686,14 @@ def remove_app_handlers():
             handler_list.remove(handler)
 
 def quit_mp(self, context):
+    '''Stop the motion path and remove everything it added.
+    Also used when the start fails, so it only relies on what exists by then'''
     
     # context.scene.emp.prop_edit = False
     remove_draw_handlers(self)
         
     # for obj, self.mp_bone_names in self.mp_obj_bone_names.items():
-    for obj_bonename in self.mp_bone_names:
+    for obj_bonename in getattr(self, 'mp_bone_names', []):
         objname, bonename = obj_bonename
         if objname not in context.view_layer.objects:
             print(objname, 'not found in objects')
@@ -2670,7 +2701,7 @@ def quit_mp(self, context):
         obj = context.view_layer.objects[objname]
         if 'atb_mp_name' in obj.keys():
             del obj['atb_mp_name']
-            if not self.posemode:
+            if not getattr(self, 'posemode', False):
                 continue
             bone = obj.pose.bones.get(bonename)
             if bone is None:
@@ -2689,23 +2720,16 @@ def quit_mp(self, context):
     # Clear the status bar info before finishing
     context.workspace.status_text_set(None)
     context.scene.emp.selected_keyframes = '{}'
-    remove_global_variables()
+    flags.clear()
     anim_tools.redraw_areas(['VIEW_3D'])
-
-def remove_global_variables():
-    global undo, anim_update, frame_range_update, names_update, layers_update, velocity_update
-    for var in ["undo", "anim_update", "frame_range_update", "names_update", "layers_update", "velocity_update"]:
-        if var in globals():
-            del globals()[var]
 
 def mp_set_interpolation(self, context, event):
     
-    global interpolation
-    if interpolation:
-        frames = update_mp_handle_types(self, context, interpolation)
+    if flags.interpolation:
+        frames = update_mp_handle_types(self, context, flags.interpolation)
         
         #remove handles that are not bezier anymore
-        if interpolation != 'BEZIER':
+        if flags.interpolation != 'BEZIER':
             for obj_bonename in self.mp_bone_names:
                 for frame in frames:
                     handles_frame_remove(self, obj_bonename, frame)
@@ -2715,7 +2739,7 @@ def mp_set_interpolation(self, context, event):
         update_keyframe_coords(self)
         #get current bones keys to avoid recalculation of path points
         self.current_bones_keys = get_current_bones_keys(self, context)
-        interpolation = None
+        flags.interpolation = None
         self.update = True
         
     if event.type != 'T' or event.value != 'PRESS' or not self.ctrl:
@@ -2731,9 +2755,8 @@ def mp_set_interpolation(self, context, event):
 
 def mp_set_handle_type(self, context, event):
     
-    global handle_type
-    if handle_type:
-        frames = update_mp_handle_types(self, context, handle_type)
+    if flags.handle_type:
+        frames = update_mp_handle_types(self, context, flags.handle_type)
         if not frames:
             return False
         update_mp_points(self, context, frames)
@@ -2741,7 +2764,7 @@ def mp_set_handle_type(self, context, event):
         update_keyframe_coords(self)
         #get current bones keys to avoid recalculation of path points
         self.current_bones_keys = get_current_bones_keys(self, context)
-        handle_type = None
+        flags.handle_type = None
         self.update = True
         return True
         
@@ -2768,12 +2791,10 @@ def draw_interpolation_menu(self, context):
     
 def update_handle_type_prop(self, context):
     '''updating handle type when the property is being selected'''
-    global handle_type
-    handle_type = self.handle_types
+    flags.handle_type = self.handle_types
 
 def update_interpolation_prop(self, context):
-    global interpolation
-    interpolation = self.interpolation
+    flags.interpolation = self.interpolation
 
 def turn_nfr_on(preferences, start):
     '''Motion path doesnt draw negative frames if it's turned off and we are using MANUAL'''
@@ -2821,7 +2842,6 @@ def update_frame_range_type(self, context):
 
     clear_frame_range_owner()
 
-    global frame_range_update
     if self.frame_range == 'MANUAL':
         update_manual_frame_range(self, context)        
         return
@@ -2830,7 +2850,7 @@ def update_frame_range_type(self, context):
     if self.frame_range == 'SCENE':
         subscribe_to_scene_frame_range(scene)
     else:
-        frame_range_update = True
+        flags.frame_range_update = True
 
 def update_manual_frame_range(self, context):
 
@@ -2845,24 +2865,20 @@ def update_manual_frame_range(self, context):
         self['frame_start'] = scene.frame_start if not scene.use_preview_range else scene.frame_preview_start
         self['frame_end'] = scene.frame_end if not scene.use_preview_range else scene.frame_preview_end
     
-    global frame_range_update
-    frame_range_update = True
+    flags.frame_range_update = True
 
 def update_scene_frame_range():
-    global frame_range_update
-    frame_range_update = True
+    flags.frame_range_update = True
 
 def clear_frame_range_owner():
-    global frame_range_owner
-    if 'frame_range_owner' in globals():
-        bpy.msgbus.clear_by_owner(frame_range_owner)
-        del frame_range_owner
+    if flags.frame_range_owner is not None:
+        bpy.msgbus.clear_by_owner(flags.frame_range_owner)
+        flags.frame_range_owner = None
 
 def subscribe_to_scene_frame_range(scene):
     '''subscribe_to_frame_end and frame preview end'''
 
-    global frame_range_owner
-    frame_range_owner = object()
+    flags.frame_range_owner = object()
 
     subscriptions = {"frame_start", "frame_end", "frame_preview_start", "frame_preview_end","use_preview_range" }
 
@@ -2870,7 +2886,7 @@ def subscribe_to_scene_frame_range(scene):
         
         bpy.msgbus.subscribe_rna(
         key=scene.path_resolve(subscribe, False),
-        owner=frame_range_owner,
+        owner=flags.frame_range_owner,
         args=(),
         notify=update_scene_frame_range,)
 
@@ -2879,10 +2895,9 @@ def subscribe_to_scene_frame_range(scene):
 def mp_frame_range_change(self, context):
     '''Updating the motion path when changing the frame range'''
     
-    global frame_range_update
-    if not frame_range_update:
+    if not flags.frame_range_update:
         return False
-    frame_range_update = False
+    flags.frame_range_update = False
 
     scene = context.scene
     emp = scene.emp
@@ -4228,8 +4243,7 @@ def mp_handles_on_off(self, context):
 def compare_bone_keys(self,context, event):
     '''check if the keyframe values were changed'''
     
-    global anim_update
-    if not anim_update:
+    if not flags.anim_update:
         return False
 
     current_bones_keys = get_current_bones_keys(self, context)
@@ -4265,8 +4279,7 @@ def compare_bone_keys(self,context, event):
 
         if round(old_first_frame) != round(new_first_frame) or round(old_last_frame) != round(new_last_frame):
             frames = []
-            global frame_range_update
-            frame_range_update = True
+            flags.frame_range_update = True
             # mp_frame_range_change(self, context)
             continue
         
@@ -4338,10 +4351,9 @@ def compare_obj_layers(self, context, event):
         coords_2d_update(self, context)
         self.update = True
 
-    global layers_update
-    if not layers_update:
+    if not flags.layers_update:
         return
-    layers_update = False
+    flags.layers_update = False
     obj = context.object
     if not obj.animation_data:
         return
@@ -4558,15 +4570,13 @@ def get_bone_keyframes(bone, transform = 'location', property = 'co', bones_keys
     return bones_keys
 
 def clear_names_owner():
-    global names_owner
-    if 'names_owner' in globals():
-        bpy.msgbus.clear_by_owner(names_owner)
-        del names_owner
+    if flags.names_owner is not None:
+        bpy.msgbus.clear_by_owner(flags.names_owner)
+        flags.names_owner = None
 
 def subscribe_to_names(emp):
     '''subscribe_to_object and bone names in case they were changed by the user'''
-    global names_owner
-    names_owner = object()
+    flags.names_owner = object()
 
     subscribe_object = (bpy.types.Object, 'name')
     subscribe_posebone = (bpy.types.PoseBone, 'name')
@@ -4576,20 +4586,18 @@ def subscribe_to_names(emp):
         
         bpy.msgbus.subscribe_rna(
         key=subscribe,
-        owner=names_owner,
+        owner=flags.names_owner,
         args=(),
         notify=update_names,)
 
 def update_names():
-    global names_update
-    names_update = True
+    flags.names_update = True
 
 def check_bone_names(self, context):
     #check if the object or bone name was changed
-    global names_update
-    if not names_update:
+    if not flags.names_update:
         return
-    names_update = False
+    flags.names_update = False
 
     changed = False
     for i, obj_bonename in enumerate(self.mp_bone_names):
@@ -4759,19 +4767,15 @@ def update_prop_callback(self, context):
     if self.vis_type == 'VELOCITY':
         if self.clamp_min > self.clamp_max:
             self.clamp_min = self.clamp_max
-        global velocity_update
-        velocity_update = True
+        flags.velocity_update = True
     
     self.update = True
     anim_tools.redraw_areas(['VIEW_3D'])
 
 def check_velocity_update(self, context):
-    global velocity_update
-    if 'velocity_update' not in globals():
-        return False
-    if velocity_update:
+    if flags.velocity_update:
         calculate_velocities(self, context)
-        velocity_update = False
+        flags.velocity_update = False
         self.update = True
         return True
     
@@ -4784,8 +4788,7 @@ def default_colors(self, context):
 
         self.update = True  
     else:
-        global velocity_update
-        velocity_update = True
+        flags.velocity_update = True
         if (self.color_after.r, self.color_after.g, self.color_after.b) == (0.0, 1.0, 0.0):
             self['color_after'] = (0.0, 0.0, 1.0)
 

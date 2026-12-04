@@ -542,6 +542,19 @@ class Markers_BakeRange(MarkerRange, bpy.types.Operator):
 
         return {'PASS_THROUGH'} 
 
+class RelativeCursorState:
+    '''What the Relative Cursor remembers while it is switched on'''
+
+    def __init__(self):
+        self.clear()
+
+    def clear(self):
+        self.cursor_matrix = None           # where the tool left the cursor, to notice when the user moves it
+        self.last_matrices = []             # matrices of the selection at the last update, to notice when it moves
+        self.transform_pivot_point = None   # the pivot point to give back when the tool is switched off
+
+cursor_state = RelativeCursorState()
+
 def relative_cursor_frame(self, context):
     '''updating the cursor matrix after every frame change'''
     context = bpy.context
@@ -553,35 +566,35 @@ def relative_cursor_frame(self, context):
         selected_items = context.selected_objects
         attr = 'matrix_world'
     update_cursor_matrix(context)
-    global last_matrices
-    last_matrices = [getattr(item, attr).copy() for item in selected_items]
+    cursor_state.last_matrices = [getattr(item, attr).copy() for item in selected_items]
 
 def cursor_change_post(self, context):
     '''Depsgraph Handler to update cursor matrix if it was moved'''
-    global cursor_matrix, last_matrices
     context = bpy.context
     
     if context.selected_pose_bones:
         new_matrices = [bone.matrix.copy() for bone in context.selected_pose_bones]
-    elif context.selected_objects:
-        new_matrices = [obj.matrix_world.copy() for obj in context.selected_objects]
+    else:
+        new_matrices = [obj.matrix_world.copy() for obj in context.selected_objects or []]
+    if not new_matrices:
+        return
         
     #checking if the selection was moving and have different matrix
-    if last_matrices != new_matrices:
+    if cursor_state.last_matrices != new_matrices:
         update_cursor_matrix(context)
-        last_matrices = new_matrices
+        cursor_state.last_matrices = new_matrices
         
     #check if the cursor was moved
-    if 'cursor_matrix' not in globals():
-        cursor_matrix = context.scene.cursor.matrix
-    if context.scene.cursor.matrix == cursor_matrix:
+    if cursor_state.cursor_matrix is None:
+        cursor_state.cursor_matrix = context.scene.cursor.matrix.copy()
+    if context.scene.cursor.matrix == cursor_state.cursor_matrix:
         return
     assign_relative_cursor_prop(context)
+    cursor_state.cursor_matrix = context.scene.cursor.matrix.copy()
     
 def cursor_change_pre(self, context):
     '''Depsgraph Handler to update cursor matrix if it was changed'''
     context = bpy.context
-    global cursor_matrix, last_matrices
 
     #check if selection was changed    
     if context.selected_pose_bones:
@@ -621,7 +634,6 @@ def get_matrix_avg(selected_items):
 
 def update_cursor_matrix(context):
     '''updating the new position of the Cursor'''
-    global cursor_matrix
     selected_bones = context.selected_pose_bones
     cursor = context.scene.cursor
     if selected_bones:
@@ -646,14 +658,10 @@ def update_cursor_matrix(context):
     if relative_matrix is None:
         return
     cursor.matrix = item_matrix  @ relative_matrix.inverted()
-    cursor_matrix = cursor.matrix
+    cursor_state.cursor_matrix = cursor.matrix.copy()
     
 def assign_relative_matrix(context, items, prop = 'relative_cursor'):
     '''get the cursor relative matrices either from object or bones'''
-    global last_matrices
-    if 'last_matrices' not in globals():
-        last_matrices = []
-
     cursor_matrix = context.scene.cursor.matrix
     matrix_avg = get_matrix_avg(items)
     
@@ -662,10 +670,10 @@ def assign_relative_matrix(context, items, prop = 'relative_cursor'):
         #check if it's a bone or object
         if hasattr(item, 'matrix'):
             item_matrix = item.id_data.matrix_world @ item.matrix
-            last_matrices.append(item.matrix.copy())
+            cursor_state.last_matrices.append(item.matrix.copy())
         else:
             item_matrix = item.matrix_world
-            last_matrices.append(item.matrix_world.copy())
+            cursor_state.last_matrices.append(item.matrix_world.copy())
         
         item_matrix = matrix_avg if len(items) > 1 else item_matrix
         matrix_dist = cursor_matrix.inverted() @ item_matrix
@@ -675,9 +683,8 @@ def assign_relative_matrix(context, items, prop = 'relative_cursor'):
 
 def assign_relative_cursor_prop(context):
     '''Updating the matrix property of the cursor distance on the bone'''
-    global last_matrices
     
-    last_matrices = []
+    cursor_state.last_matrices = []
     
     if context.selected_pose_bones:
         selected_items = context.selected_pose_bones
@@ -698,6 +705,17 @@ def assign_relative_cursor_prop(context):
     prev_items = set(item_selection) - set(selected_items)
     assign_relative_matrix(context, list(prev_items))
 
+def relative_cursor_handlers(add):
+    '''Install or remove the handlers that keep the cursor relative to the selection'''
+    handlers = bpy.app.handlers
+    for handler_list, function in ((handlers.frame_change_post, relative_cursor_frame),
+                                   (handlers.depsgraph_update_pre, cursor_change_pre),
+                                   (handlers.depsgraph_update_post, cursor_change_post)):
+        if add and function not in handler_list:
+            handler_list.append(function)
+        while not add and function in handler_list:
+            handler_list.remove(function)
+
 class RelativeCursor(bpy.types.Operator):
     """Cursor moves relative to the selection to use as a Temp Pivot"""
     bl_idname = "anim.relative_cursor"
@@ -711,28 +729,21 @@ class RelativeCursor(bpy.types.Operator):
         # obj = context.object
         # selected_bones = context.selected_pose_bones
         
-        global transform_pivot_point, cursor_matrix
         
         #Turn off, remove the handlers
         if ui.relative_cursor:
-            if relative_cursor_frame in bpy.app.handlers.frame_change_post:
-                bpy.app.handlers.frame_change_post.remove(relative_cursor_frame)
-            if cursor_change_pre in bpy.app.handlers.depsgraph_update_pre:
-                bpy.app.handlers.depsgraph_update_pre.remove(cursor_change_pre)
-            if cursor_change_post in bpy.app.handlers.depsgraph_update_post:
-                bpy.app.handlers.depsgraph_update_post.remove(cursor_change_post)
-            #quit the operator
-            if 'transform_pivot_point' in globals():
-                context.scene.tool_settings.transform_pivot_point = transform_pivot_point
-                del transform_pivot_point
-                del cursor_matrix
+            relative_cursor_handlers(add = False)
+            if cursor_state.transform_pivot_point is not None:
+                context.scene.tool_settings.transform_pivot_point = cursor_state.transform_pivot_point
+            cursor_state.clear()
             ui.relative_cursor = False
             return {'FINISHED'}
         
         #Turning on
         ui.relative_cursor = True
-        transform_pivot_point = context.scene.tool_settings.transform_pivot_point
-        cursor_matrix = context.scene.cursor.matrix
+        cursor_state.clear()
+        cursor_state.transform_pivot_point = context.scene.tool_settings.transform_pivot_point
+        cursor_state.cursor_matrix = context.scene.cursor.matrix.copy()
         context.scene.tool_settings.transform_pivot_point = 'CURSOR'
         
         items = context.selected_pose_bones if context.selected_pose_bones else context.selected_objects
@@ -742,15 +753,7 @@ class RelativeCursor(bpy.types.Operator):
             if len(items) != 1 or 'relative_cursor' not in items[0]:
                 assign_relative_cursor_prop(context)
 
-        #appending all the handlers
-        if relative_cursor_frame not in bpy.app.handlers.frame_change_post:
-            bpy.app.handlers.frame_change_post.append(relative_cursor_frame)
-            
-        if cursor_change_pre not in bpy.app.handlers.depsgraph_update_pre:
-            bpy.app.handlers.depsgraph_update_pre.append(cursor_change_pre)
-        
-        if cursor_change_post not in bpy.app.handlers.depsgraph_update_post:
-            bpy.app.handlers.depsgraph_update_post.append(cursor_change_post)
+        relative_cursor_handlers(add = True)
             
         return {'FINISHED'}
     
@@ -2916,5 +2919,7 @@ def unregister():
     from bpy.utils import unregister_class
     for cls in classes:
         unregister_class(cls)
-    #del bpy.types.Scene.marker_frame_range
     bpy.types.DOPESHEET_HT_header.remove(draw_func)
+    #A relative cursor that is still switched on must not leave its handlers behind
+    relative_cursor_handlers(add = False)
+    cursor_state.clear()
