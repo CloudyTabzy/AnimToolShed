@@ -24,9 +24,7 @@ from .. import anim_tools
 from ...core import animdata
 import math
 import numpy as np
-import operator
 from mathutils import Vector
-from mathutils import Matrix
 from .channels import add_frame_offset, get_fcu_path
 from .coords import coords_2d_update, coords_cursor_offset
 
@@ -50,8 +48,15 @@ def align_handles(handle, other_handle, keyframe_coord, dist_len = None):
 
     return handle
 
+def set_scene_time(scene, time):
+    '''Go to a time that can lie between two frames, also before frame 0'''
+    if time != scene.frame_current_final:
+        frame = math.floor(time)
+        scene.frame_set(int(frame), subframe = time - frame)
+
 def get_distance(key, self, context, bone, obj_bonename, frame):
-    '''get the distance between the initial coordinates and the current one and convert to local matrix distance'''
+    '''get the distance between the initial coordinates and the current one and convert to local matrix distance.
+    The parents and the object are taken on the frame of the key or the handle that moved'''
     
     initial_coord = self.initial_coord
     if key == 'keyframe':
@@ -79,19 +84,11 @@ def get_distance(key, self, context, bone, obj_bonename, frame):
             return False
         handle_frame = self.bones_handles_frames[obj_bonename][frame][0]
         
-    if bone.parent:
-        if handle_frame:
-            if handle_frame != context.scene.frame_current_final:
-                handle_subframe, handle_frame = math.modf(handle_frame)
-                context.scene.frame_set(int(handle_frame), subframe = handle_subframe)
-        parent_matrix = bone.parent.matrix if self.posemode else bone.parent.matrix_world
-    else:
-        parent_matrix = Matrix.Identity(4)
-    
-    matrix_diff = self.matrix_diff[obj_bonename]
+    set_scene_time(context.scene, frame if handle_frame is None else handle_frame)
+    inverse = location_space(self, bone.id_data, bone).inverted_safe()
 
     # Converting the distance loc_coord - self.initial_coord to local space distance
-    distance =  (parent_matrix.inverted() @  matrix_diff.inverted() @ loc_coord) - (parent_matrix.inverted()  @ matrix_diff.inverted() @ initial_coord)
+    distance = (inverse @ loc_coord) - (inverse @ initial_coord)
 
     return distance
 
@@ -123,10 +120,7 @@ def get_rotation_difference(key, self, context, pb, obj_bonename, frame):
             return False
         frame = self.bones_handles_frames[obj_bonename][frame][0]
     
-    if frame != context.scene.frame_current_final:
-        subframe, new_frame = math.modf(frame)
-        
-        scene.frame_set(int(new_frame), subframe = subframe)
+    set_scene_time(scene, frame)
 
     # --- step 1: target orientation ---
     
@@ -146,26 +140,56 @@ def get_rotation_difference(key, self, context, pb, obj_bonename, frame):
     target_world.translation = head
     target_pose = obj.matrix_world.inverted() @ target_world
 
-    # --- step 2: delta rotation ---
+    # --- step 2: delta rotation, in the parent space of the bone on this frame ---
     
-    parent_matrix = pb.parent.matrix if pb.parent else Matrix.Identity(4)
-    matrix_diff = self.matrix_diff[obj_bonename]
-
-        
-    current_rot = parent_matrix.inverted() @  matrix_diff.inverted() @ pb.matrix
-    target_rot  = parent_matrix.inverted() @  matrix_diff.inverted() @ target_pose
-    
-    if len(pb.rotation_mode) == 3:
-        current_rot = Vector(current_rot.to_euler(pb.rotation_mode))
-        target_rot = Vector(target_rot.to_euler(pb.rotation_mode))
-    else:
-        current_rot = current_rot.to_quaternion()
-        target_rot = target_rot.to_quaternion()
+    space = pb.matrix @ pb.matrix_basis.inverted_safe()
+    current_rot = rotation_values(pb, pb.matrix_basis)
+    target_rot = rotation_values(pb, space.inverted_safe() @ target_pose)
     
     # Get the difference between the rotation to the current one
     diff_rot = target_rot - current_rot
 
     return diff_rot
+
+def rotation_values(pb, matrix):
+    '''The rotation of a matrix in the rotation mode of the bone, close to the bone's own values: an euler that
+    turns the other way round, or a quaternion with the other sign, would be a jump between two equal rotations'''
+    rotation = matrix.to_3x3().normalized()
+    if len(pb.rotation_mode) == 3:
+        return Vector(rotation.to_euler(pb.rotation_mode, pb.rotation_euler))
+    quaternion = rotation.to_quaternion()
+    if pb.rotation_mode == 'AXIS_ANGLE':
+        axis, angle = quaternion.to_axis_angle()
+        return Vector((angle, *axis))
+    quaternion.make_compatible(pb.rotation_quaternion)
+    return quaternion
+
+def key_change(self, context, bone, obj_bonename, frame, change, key):
+    '''A change of the property on the frame of a key, as a change of the keys of the assigned action. They are the
+    same without the NLA. In the NLA a key is blended with what the strips play: a key gets the value Blender would
+    key for the changed pose, and a handle moves by the change divided by how much a key counts on that frame.
+    Where the layer has no influence nothing changes'''
+    obj = bone.id_data
+    if not change or animdata.keys_are_values(obj):
+        return change
+    path, array_len = get_fcu_path(context, self.posemode, obj, obj_bonename[1])
+    transform = path.rsplit('.', 1)[-1]
+    fcurves = animdata.assigned_fcurves(obj)
+    curves = [fcurves.find(data_path = path, index = i) for i in range(array_len)]
+    found = [fcu for fcu in curves if fcu is not None]
+    if key == 'keyframe':
+        #the pose of the key's frame, changed
+        set_scene_time(context.scene, frame)
+        current = tuple(bone.path_resolve(transform))
+        setattr(bone, transform, [value + change[i] for i, value in enumerate(current)])
+        try:
+            keyed = anim_tools.keyed_values(bone, transform, found, frame)
+        finally:
+            setattr(bone, transform, current)
+        key_time = add_frame_offset(obj, frame, add = True)
+        return [keyed[fcu] - fcu.evaluate(key_time) if fcu is not None else 0.0 for fcu in curves]
+    blend = anim_tools.blend_of_keys(bone, transform, found, frame)
+    return [change[i] / blend[fcu][1] if fcu is not None and blend[fcu][1] else 0.0 for i, fcu in enumerate(curves)]
 
 def update_mp_handle_types(self, context, handle_value):
     '''update the values of the handles types from the motion path'''
@@ -183,8 +207,7 @@ def update_mp_handle_types(self, context, handle_value):
             if fcu is None:
                 continue
             for keyframe_point in fcu.keyframe_points:
-                frame = round(keyframe_point.co[0])
-                frame = add_frame_offset(obj, frame)
+                frame = round(add_frame_offset(obj, keyframe_point.co[0]))
                 if frame not in frames:
                     continue
                 handles = get_mp_handle_side(self, obj_bonename, frame)
@@ -259,13 +282,13 @@ def mp_update_keyframes(self, context, obj_bonename, frame_distance, key):
         if not missing_frames:
             continue
         for missing_frame in missing_frames:
-            value = fcu.evaluate(missing_frame)
+            # Reverting to the real frame withou offset before adding the keyframe. The value is the curve's there
+            key_time = add_frame_offset(obj, missing_frame, add = True)
+            value = fcu.evaluate(key_time)
             if key == 'keyframe':
                 value += frame_distance[missing_frame][i]
 
-            # Reverting to the real frame withou offset before adding the keyframe
-            missing_frame = add_frame_offset(obj, missing_frame, add = True)
-            keyframe_point = fcu.keyframe_points.insert(missing_frame, value)
+            keyframe_point = fcu.keyframe_points.insert(key_time, value)
 
     fcurves.update()
 
@@ -378,6 +401,18 @@ def get_handle_type(self, obj_bonename, frame, keys):
     else:
         self.bones_handles_types.update({obj_bonename : {frame : handle_type}})
 
+class KeyValues:
+    '''What the handles need of a keyframe point, copied. The point itself is not held: measuring the blend of a key
+    in the NLA inserts and removes keys, and a point held across that can read memory that was freed'''
+    __slots__ = ("co", "handle_left", "handle_right", "handle_left_type", "handle_right_type")
+
+    def __init__(self, point):
+        self.co = point.co.copy()
+        self.handle_left = point.handle_left.copy()
+        self.handle_right = point.handle_right.copy()
+        self.handle_left_type = point.handle_left_type
+        self.handle_right_type = point.handle_right_type
+
 def get_frame_keys(obj, fcurves, path, array_len, frames):
     '''Creating a dict with the keyframe points from all the location channels to be used for the handles'''
     frame_keys = dict() 
@@ -396,8 +431,9 @@ def get_frame_keys(obj, fcurves, path, array_len, frames):
         key_times = np.empty(len(keyframe_points) * 2)
         keyframe_points.foreach_get('co', key_times)
         for index, frame in enumerate(key_times[::2].tolist()):
-            # Subframes will be disabled because they don't exist inside the rounded keyframes
-            frame = round(add_frame_offset(obj, frame) if offset else frame,2)
+            # Rounded like the frames of the keys on the path: a key that a scaled strip plays between two frames
+            # is drawn on the nearer one
+            frame = round(add_frame_offset(obj, frame) if offset else frame)
             if frame not in frames:
                 continue
             keyframe_point = keyframe_points[index]
@@ -406,67 +442,51 @@ def get_frame_keys(obj, fcurves, path, array_len, frames):
             if frame not in frame_keys:
                 #create an empty handle, in case one of the handles doesn't exist
                 frame_keys.update({frame : [None] * array_len})
-            frame_keys[frame][i] = keyframe_point
+            frame_keys[frame][i] = KeyValues(keyframe_point)
             key_fcurves.append(fcu)
 
     return frame_keys, key_fcurves
 
-def add_layer_to_handles(obj, path, frame, handle_right_values, handle_left_values):
-    if not obj.animation_data.use_nla:
-        return handle_right_values, handle_left_values
-    if not obj.animation_data.use_tweak_mode and obj.animation_data.action:
-        if obj.animation_data.action_influence == 1 and obj.animation_data.action_blend_type == 'REPLACE':
-            return handle_right_values, handle_left_values
-        
-    blend_types = {'REPLACE' : operator.add, 'ADD' : operator.add, 'COMBINE' : operator.add, 'SUBTRACT' : operator.sub, 'MULTIPLY' : operator.mul}
-    value_add = Vector((0, 0, 0))
-    handle_right_diff = Vector((0, 0, 0))
-    handle_left_diff = Vector((0, 0, 0))
-    
-    #the strips inside meta strips too; a meta strip has no action of its own
-    for strip in animdata.nla_strips(obj, playing=True):
-        if strip.action is not None:
-            fcurves = animdata.fcurves_of(obj, strip.action)
-            for i in range(3):
-                fcu = fcurves.find(data_path = path, index = i)
-                if fcu is None:
-                    continue
-                
-                #get the difference value between the keyframe and the handle, and add the overall values to it
-                if strip.action == obj.animation_data.action:
-                    handle_right_diff[i] = handle_right_values[i] - fcu.evaluate(frame)
-                    handle_left_diff[i] = handle_left_values[i] - fcu.evaluate(frame)
-                
-                influence = strip.influence if strip.use_animated_influence else 1
-
-                value_add[i] = handles_add_to_value(value_add[i], fcu, frame, influence, strip.blend_type, blend_types)
-                    
-    #In case not in tweak mode and there is an action on top of all the tracks
-    if not obj.animation_data.use_tweak_mode and obj.animation_data.action:
-        fcurves = animdata.assigned_fcurves(obj)
-        
-        for i in range(3):
-            fcu = fcurves.find(data_path = path, index = i)
+def handles_as_values(obj, bone, path, fcurves, keys, handle_values):
+    '''The values of the handles as values of the property, one list for each side. A channel without a key on the
+    frame keeps the value of its curve there, and a channel without an F-curve is None (it is taken from the pose
+    on the handle's frame). In the NLA a key is blended with what the strips play: a handle shows what its value
+    would make of the property on the frame of the key, measured with Blender's own keying'''
+    key_time = next(key.co[0] for key in keys if key is not None)
+    key_scene = add_frame_offset(obj, key_time)
+    transform = path.rsplit('.', 1)[-1]
+    curves = [fcurves.find(data_path = path, index = i) for i in range(len(keys))]
+    blend = anim_tools.blend_of_keys(bone, transform, [fcu for fcu in curves if fcu is not None], key_scene)
+    if any(offset is None for offset, factor in blend.values()):
+        #where the layer has no influence a handle changes nothing: it stays on the pose of the key's frame
+        set_scene_time(bpy.context.scene, key_scene)
+        pose = tuple(bone.path_resolve(transform))
+    result = []
+    for side_values in handle_values:
+        values = []
+        for i, fcu in enumerate(curves):
             if fcu is None:
+                values.append(None)
                 continue
-            #get the difference value between the keyframe and the handle, and add the overall values to it
-            handle_right_diff[i] = handle_right_values[i] - fcu.evaluate(frame)
-            handle_left_diff[i] = handle_left_values[i] - fcu.evaluate(frame)
-            value_add[i] = handles_add_to_value(value_add[i], fcu, frame, obj.animation_data.action_influence, obj.animation_data.action_blend_type, blend_types)
-            
-    handle_right_values = handle_right_diff + value_add 
-    handle_left_values = handle_left_diff + value_add
-                    
-    return handle_right_values, handle_left_values
+            offset, factor = blend[fcu]
+            if offset is None:
+                values.append(pose[i])
+                continue
+            value = side_values[i] if keys[i] is not None else fcu.evaluate(key_time)
+            values.append(offset + factor * value)
+        result.append(values)
+    return result
 
-def handles_add_to_value(value_add, fcu, frame, influence, blend_type, blend_types):
-                
-    if blend_type =='REPLACE':
-        value_add = value_add * (1 - influence) + fcu.evaluate(frame) * influence
-    else:
-        value_add = blend_types[blend_type](value_add, fcu.evaluate(frame) * influence)
-            
-    return value_add
+def location_space(self, obj, bone):
+    '''The space the location of the bone or object is in, in world space, on the frame the scene stands on:
+    its parents and its rest position'''
+    world = obj.matrix_world @ bone.matrix if self.posemode else bone.matrix_world
+    return world @ bone.matrix_basis.inverted_safe()
+
+def handle_coords(self, obj, bone, values):
+    '''The world position of a handle from its values, on the frame the scene stands on'''
+    values = [bone.matrix_basis.translation[i] if value is None else value for i, value in enumerate(values)]
+    return location_space(self, obj, bone) @ Vector(values)
 
 def path_point_at(self, obj_bonename, frame):
     '''The place on the path at a frame between two of its points. The handles of the first and the last key
@@ -507,23 +527,14 @@ def get_handles(self, context):
             handles_left_frame = add_frame_offset(obj, handles_left_frame, add = False)
 
             if self.channels == 'HEADS':
-                if None in keys:
-                    #if a keyframe is missing then get the array from the matrix basis
-                    handle_right_values = [bone.matrix_basis.translation[i] if key is None else handle_right_values[i] for i, key in enumerate(keys)]
-                    handle_left_values = [bone.matrix_basis.translation[i] if key is None else handle_left_values[i] for i, key in enumerate(keys)]
-                handle_right_values, handle_left_values = add_layer_to_handles(obj, path, frame, handle_right_values, handle_left_values)
+                handle_right_values, handle_left_values = handles_as_values(obj, bone, path, fcurves, keys, (handle_right_values, handle_left_values))
 
             get_handle_type(self, obj_bonename, frame, keys)
 
             if self.channels == 'HEADS':
+                #the parents and the object on the frame of the handle
                 scene.frame_set(int(handles_right_frame), subframe = handles_right_frame % 1)
-                bone_right_matrix = bone.matrix.copy() if self.posemode else bone.matrix_world.copy()
-                bone_right_matrix_basis = bone.matrix_basis.copy()
-                if self.camera_space:
-                    cam = context.scene.camera
-                    bone_right_matrix = bone_right_matrix @ cam.matrix_world.inverted()
-                    bone_right_matrix_basis = bone_right_matrix_basis @ cam.matrix_world.inverted()
-                handle_right_coords = bone_right_matrix @ bone_right_matrix_basis.inverted() @ Vector(handle_right_values) 
+                handle_right_coords = handle_coords(self, obj, bone, handle_right_values)
             else:
                 # In case of rotation motion path, get only the coordinates of the tail
                 # Can eventually do this without using frame_set, just recalculating the subframe
@@ -532,16 +543,11 @@ def get_handles(self, context):
             if self.channels == 'HEADS':
                 #Getting the coordinates for the Left handles
                 scene.frame_set(int(handles_left_frame), subframe = handles_left_frame % 1)
-                bone_left_matrix = bone.matrix.copy() if self.posemode else bone.matrix_world.copy()
-                bone_left_matrix_basis = bone.matrix_basis.copy()                    
-                handle_left_coords = bone_left_matrix @ bone_left_matrix_basis.inverted() @ Vector(handle_left_values) 
+                handle_left_coords = handle_coords(self, obj, bone, handle_left_values)
             else:
-                # In case of rotation motion path, get only the coordinates of the tail
+                # In case of rotation motion path, get only the coordinates of the tail. The points of the path are
+                # in world space already
                 handle_left_coords = path_point_at(self, obj_bonename, handles_left_frame)
-
-            if self.posemode:
-                handle_right_coords =  obj.matrix_world @ handle_right_coords
-                handle_left_coords = obj.matrix_world @ handle_left_coords
 
             # Add Camera or Cursor offsets
             if self.channels == 'HEADS':

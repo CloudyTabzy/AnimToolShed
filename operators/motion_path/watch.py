@@ -68,6 +68,8 @@ def mp_set_handle_type(self, context, event):
     if flags.handle_type:
         frames = update_mp_handle_types(self, context, flags.handle_type)
         if not frames:
+            #with no key selected the choice applies to nothing, also not to a key selected later
+            flags.handle_type = None
             return False
         update_mp_points(self, context, frames)
         calculate_velocities(self, context)
@@ -478,7 +480,7 @@ def update_dictionaries_keys(self, new_names, old_names):
     '''update all the attributes with the new object and bone names, replacing the dict keys but keeping the values
     using this when name of objects or bones was changed'''
     
-    dicts_to_update = [self.bones_points, self.mp_bones_keys, self.frame_start, self.frame_end, self.avz_frame_start, self.bones_keyframes_coords, self.matrix_diff, 
+    dicts_to_update = [self.bones_points, self.mp_bones_keys, self.frame_start, self.frame_end, self.avz_frame_start, self.bones_keyframes_coords,
     self.bones_selected_keyframes,self.bones_selected_handles_r, self.bones_selected_handles_l, self.bones_handles_right,
     self.bones_handles_left, self.bones_handles_frames, self.bones_handles_types, self.mp_bones_keys, self.current_bones_keys]
 

@@ -171,6 +171,18 @@ Version 0.2.0, December 2026:
     brush is one undo step.
   - On a rotation path, selecting the first or the last key no longer stops
     the motion path, and their handles are drawn next to them.
+  - A key or a handle dragged on the path lands where it was dropped, also
+    when the bone's parents move (an arm in FK) and when the action is
+    blended in the NLA: an action on top in any blend mode and influence, or
+    a strip in tweak mode that is moved, scaled, reversed, repeated or fades.
+    Before, a dragged key could land a fifth of a unit away from the mouse.
+    In the NLA the handles are drawn where the key's blend puts them.
+  - On a rotation path a dragged key turns the bone to where it was dropped in
+    the NLA too, an euler key turned past 180 degrees stays on its side, and
+    the handles stay on the path of an armature that is moved or turned.
+  - A key that a scaled strip plays between two frames has handles and takes
+    a new handle type; a handle type chosen with no key selected is no longer
+    applied to the next key; Shift pressed outside the view counts.
 - Relative cursor: switching it off, or disabling the add-on, removes its
   handlers and gives the pivot point back.
 - Multikey

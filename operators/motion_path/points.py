@@ -23,7 +23,6 @@ import bpy
 from ...core import animdata
 import math
 from mathutils import Vector
-from mathutils import Matrix
 import numpy as np
 from .channels import (
     add_frame_offset, available_for_update, frame_range_reset, get_fcu_path, get_next_frame,
@@ -631,28 +630,3 @@ def update_camera_space(self, context, obj, obj_bonename):
     self.camspace_points[obj_bonename] = self.bones_points[obj_bonename].copy()
 
     add_camera_space(self, context, obj_bonename)
-
-def matrix_differece(self, context):
-    '''get the difference between the world matrix and the basis matrix in local space, for converting point distance to keyframes distance'''
-    self.matrix_diff = dict()
-
-    if self.posemode:
-        for bone in context.selected_pose_bones:
-            obj = bone.id_data
-            parent_matrix = bone.parent.matrix if bone.parent else Matrix.Identity(4)
-            
-            #make sure the matrix is not zero to be able to invert it
-            matrix_basis_inverted = bone.matrix_basis.inverted() if bone.matrix_basis.determinant() else Matrix.Identity(4)
-            
-            matrix_diff =  obj.matrix_world @ bone.matrix @ matrix_basis_inverted @ parent_matrix.inverted()
-            self.matrix_diff.update({(bone.id_data.name, bone.name) : matrix_diff})
-             #to get the new world matrix use bone.parent.matrix @ matrix_diff @ bone.matrix_basis and then get the translation
-    else:
-        for obj in context.selected_objects:
-            parent_matrix = obj.parent.matrix_world if obj.parent else Matrix.Identity(4)
-            
-            #make sure the matrix is not zero to be able to invert it
-            matrix_basis_inverted = obj.matrix_basis.inverted() if obj.matrix_basis.determinant() else Matrix.Identity(4)
-            
-            matrix_diff =  obj.matrix_world @ matrix_basis_inverted @ parent_matrix.inverted()
-            self.matrix_diff.update({(obj.id_data.name, obj.name) : matrix_diff})

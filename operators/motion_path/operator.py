@@ -33,7 +33,7 @@ from .coords import HoverRanges, coords_2d_update, update_keyframe_coords
 from .velocity import calculate_velocities
 from .notifications import remove_notification
 from .handles import get_handles, mp_handles_on_off
-from .points import get_cyclic_modifiers, get_mp_points, matrix_differece
+from .points import get_cyclic_modifiers, get_mp_points
 from .editing import circle_select_keyframes, edit_motion_path_update, smooth_points, zoom_keyframes
 from .drawing import (
     add_remove_draw_circle, draw_frames_callback_px, draw_motionpath_callback_px,
@@ -308,8 +308,6 @@ class MotionPathOperator(bpy.types.Operator):
         self.current_selected_items = context.selected_pose_bones if self.posemode else context.selected_objects
         self.frame_current = scene.frame_current_final
         
-        matrix_differece(self, context)
-        
         self.current_bones_keys = get_current_bones_keys(self, context)
         self.obj_layer_properties = get_layer_properties(self.items)
 
@@ -424,10 +422,11 @@ class MotionPathOperator(bpy.types.Operator):
             
             add_remove_draw_circle(self, context)
             
-            if event.type in {'LEFT_SHIFT', 'RIGHT_SHIFT'} and event.value == 'PRESS':
-                self.shift = True
-            elif event.type in {'LEFT_SHIFT', 'RIGHT_SHIFT'} and event.value == 'RELEASE':
-                self.shift = False
+            if event.type in {'LEFT_SHIFT', 'RIGHT_SHIFT'}:
+                self.shift = event.value == 'PRESS'
+            else:
+                #every event carries the shift key: it can be pressed, or let go, outside the view
+                self.shift = event.shift
             
             if zoom_keyframes(self, context, event):
                 return {'RUNNING_MODAL'}

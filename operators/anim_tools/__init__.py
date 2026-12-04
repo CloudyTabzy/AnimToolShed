@@ -35,7 +35,7 @@ from .matrices import (
 )
 from .keyframes import (
     ApplyKeyframesOffset, Keyframe_Offset, SelectKeyframesOffset, ShareKeys, add_inbetween_key,
-    keyed_values, keyframes_offset_slider,
+    blend_of_keys, keyed_values, keyframes_offset_slider,
 )
 from .blending import (
     BlendToMirroModal, InbetweenWorldMatrix, add_inbetween_worldmatrix, blend_to_mirror,
@@ -44,7 +44,7 @@ from .blending import (
 # What the rest of the add-on uses from this package
 __all__ = (
     "add_inbetween_key", "add_inbetween_worldmatrix", "asset_shelf_height", "bake_frame_end_limit",
-    "bake_frame_start_limit", "bake_range_type", "blend_to_mirror", "clipboard",
+    "bake_frame_start_limit", "bake_range_type", "blend_of_keys", "blend_to_mirror", "clipboard",
     "compatible_rotation", "copy_paste_relative_update", "copy_paste_world_update", "cursor_state",
     "filter_draw_ui", "filter_name_update", "filter_properties", "keyed_values",
     "keyframes_offset_slider",

@@ -211,48 +211,82 @@ def add_keyframe(bone, locked_fcus = None):
 
             bone.keyframe_insert(transform, index = i, group = bone.name, frame = bpy.context.scene.frame_current_final)
 
+KEPT_FLOATS = ('co', 'handle_left', 'handle_right')
+KEPT_FLAGS = ('select_control_point', 'select_left_handle', 'select_right_handle')
+
 def keyed_values(target, transform, curves, frame):
     '''The values Blender would key for a property of the target on this frame: {F-curve : value}.
 
     With strips in the NLA a key is not the value of the property, it is blended with what the strips play.
     Blender does that conversion when it inserts a key. So the keys are inserted and read, and after that
-    the F-curves are put back as they were'''
+    the F-curves are put back as they were: every key with its handles and selection, because Blender also
+    recalculates the automatic handles of a curve it inserts a key into'''
     obj = target.id_data
     stored_at = animdata.time_map(obj, animdata.assigned_action(obj)).to_keys(frame)
     value = target.path_resolve(transform)
     is_array = hasattr(value, '__len__') and not isinstance(value, str)
 
     def key_on_frame(fcu):
-        for index, key in enumerate(fcu.keyframe_points):
-            if abs(key.co[0] - stored_at) < 1e-3:
-                return index
-        return None
+        #the times of all the keys are read at once
+        times = np.empty(len(fcu.keyframe_points) * 2)
+        fcu.keyframe_points.foreach_get('co', times)
+        found = np.flatnonzero(np.abs(times[::2] - stored_at) < 1e-3)
+        return int(found[0]) if len(found) else None
 
-    #A key that is on the frame already gets its own values back, with its handles and its selection
     kept = dict()
     for fcu in curves:
-        index = key_on_frame(fcu)
-        if index is not None:
-            key = fcu.keyframe_points[index]
-            kept[fcu] = (tuple(key.co), tuple(key.handle_left), tuple(key.handle_right),
-                         key.select_control_point, key.select_left_handle, key.select_right_handle)
+        points = fcu.keyframe_points
+        arrays = dict()
+        for name in KEPT_FLOATS:
+            arrays[name] = np.empty(len(points) * 2)
+            points.foreach_get(name, arrays[name])
+        for name in KEPT_FLAGS:
+            arrays[name] = np.empty(len(points), dtype = bool)
+            points.foreach_get(name, arrays[name])
+        kept[fcu] = (len(points), key_on_frame(fcu), arrays)
 
     for fcu in curves:
         target.keyframe_insert(transform, index = fcu.array_index if is_array else -1, frame = frame)
     values = {fcu : fcu.evaluate(stored_at) for fcu in curves}
 
     for fcu in curves:
+        count, existing, arrays = kept[fcu]
+        points = fcu.keyframe_points
         index = key_on_frame(fcu)
-        if index is None:
-            continue
-        key = fcu.keyframe_points[index]
-        if fcu in kept:
-            key.co, key.handle_left, key.handle_right = kept[fcu][:3]
-            key.select_control_point, key.select_left_handle, key.select_right_handle = kept[fcu][3:]
-        else:
-            fcu.keyframe_points.remove(key)
+        if existing is None and index is not None and len(points) > count:
+            #the key was inserted only to be read
+            points.remove(points[index])
         fcu.update()
+        for name, array in arrays.items():
+            points.foreach_set(name, array)
     return values
+
+def blend_of_keys(target, transform, curves, frame):
+    '''How a key of each F-curve becomes the value of the property on a scene frame: {F-curve : (offset, factor)},
+    so that value = offset + factor * key.
+
+    Without strips that is (0, 1). In the NLA Blender blends a key with what the strips play. Where the strips
+    replace, add, subtract or multiply a channel (location always) the blend is a straight line, so it is measured
+    with Blender's own conversion: the keys for two values of the property, one apart. A factor of 0 means that no
+    key changes the property there, because the layer has no influence on that frame; the offset is None then, as
+    keys cannot measure it'''
+    if animdata.keys_are_values(target.id_data):
+        return {fcu : (0.0, 1.0) for fcu in curves}
+    original = tuple(target.path_resolve(transform))
+    first = keyed_values(target, transform, curves, frame)
+    setattr(target, transform, [value + 1.0 for value in original])
+    try:
+        second = keyed_values(target, transform, curves, frame)
+    finally:
+        setattr(target, transform, original)
+    blend = dict()
+    for fcu in curves:
+        step = second[fcu] - first[fcu]
+        if abs(step) > 1e-6:
+            blend[fcu] = (original[fcu.array_index] - first[fcu] / step, 1.0 / step)
+        else:
+            blend[fcu] = (None, 0.0)
+    return blend
 
 def get_fcu_inbetweens(bone, frame, fcu_inbetweens, inbetweens):
     obj = bone.id_data

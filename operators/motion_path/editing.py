@@ -40,7 +40,7 @@ from .velocity import calculate_velocities
 from .notifications import check_notification, get_notification_text, remove_notification
 from .handles import (
     align_handles, get_distance, get_handles, get_rotation_difference, get_side_auto,
-    handles_frame_remove, handles_selection_clear, mp_update_keyframes,
+    handles_frame_remove, handles_selection_clear, key_change, mp_update_keyframes,
 )
 from .points import add_distance_to_cyclic, add_distance_to_points, update_mp_points
 
@@ -444,12 +444,13 @@ def apply_keyframe_movement(self, context, event, key, coord_3d):
 
         frames_local_distance = dict()
         for frame in frames_distance.keys():
-            if context.scene.emp.channels == 'HEADS':
+            if self.channels == 'HEADS':
                 local_distance = get_distance(key, self, context, posebone, obj_bonename, frame)
             else:
                 local_distance = get_rotation_difference(key, self, context, posebone, obj_bonename, frame)
 
-            frames_local_distance[frame] = local_distance
+            #in the NLA a key is blended with the strips: the keys move by what gives that change of the pose
+            frames_local_distance[frame] = key_change(self, context, posebone, obj_bonename, frame, local_distance, key)
 
         #apply the coordinates and distance to all the selected keyframes and handles
         mp_update_keyframes(self, context, obj_bonename, frames_local_distance, key) #
