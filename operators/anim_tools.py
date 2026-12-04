@@ -1484,9 +1484,14 @@ def compatible_rotation(bone, bones_prevrot):
     rotation_channel = rot_mode_to_channel(bone.rotation_mode)
     if rotation_channel == 'rotation_axis_angle':
         return
-    if bone in bones_prevrot:
-        rot = getattr(bone, rotation_channel)
-        rot.make_compatible(bones_prevrot[bone])
+    previous = bones_prevrot.get(bone)
+    if previous is not None:
+        if rotation_channel == 'rotation_euler':
+            #A rotation has two euler solutions and Blender picks one for each frame on its own.
+            #Take the one that is closest to the previous frame, otherwise the curves jump between them
+            bone.rotation_euler = bone.rotation_euler.to_matrix().to_euler(bone.rotation_mode, previous)
+        else:
+            getattr(bone, rotation_channel).make_compatible(previous)
     bones_prevrot[bone] = getattr(bone, rotation_channel).copy()
 
 class MatrixClipboard:
@@ -2405,8 +2410,8 @@ def add_interpolations(fcurves, fcu_inbetweens, frames = None):
                 P2index += 2
                 continue
             
-            P0 = round(keys[i].co[1], 2)
-            P3 = round(keys[i+1].co[1], 2)
+            P0 = keys[i].co[1]
+            P3 = keys[i+1].co[1]
             
 
             P1 = fcu_inbetweens[fcu][inbetweens[P1index]]

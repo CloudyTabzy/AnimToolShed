@@ -1021,12 +1021,19 @@ class smartfcu:
             self.handle_left_types = self.handle_right_types = {frame : 'FREE' for frame in self.frames}
         
     def add_inbetweens(self):
+        '''Two frames inside every gap between keys. The values baked on them are turned into handles afterwards.
+        Whole frames are used when the gap has room for them: what is baked from is often keyed on
+        whole frames only, and is then not exact in between'''
         self.inbetweens = []
         for i, frame in enumerate(self.frames[:-1]):
-            if (self.frames[i+1] - frame) <= 1:
+            next_frame = self.frames[i+1]
+            gap = next_frame - frame
+            if gap <= 1:
                 continue
-            self.inbetweens.append(round(frame + (self.frames[i+1] - frame)*1/3, 2)) 
-            self.inbetweens.append(round(frame + (self.frames[i+1] - frame)*2/3, 2))    
+            first, second = round(frame + gap/3), round(frame + gap*2/3)
+            if not frame < first < second < next_frame:
+                first, second = round(frame + gap/3, 2), round(frame + gap*2/3, 2)
+            self.inbetweens += [first, second]
         self.inbetweens.sort()
         self.all_frames += sorted(self.frames + self.inbetweens)
     
@@ -1587,23 +1594,17 @@ def get_smartframes(scene, smartfcus):
 def remove_unnecessey_keyframes(smartfcurve):
     '''remove unnecessey keyframes that were  created on extra index when using keyframe insert, usually on quaternions'''
     keyframes = smartfcurve.fcu.keyframe_points
-    if len(keyframes) == len(smartfcurve.all_frames):
+    if len(keyframes) == len(smartfcurve.all_frames) or not smartfcurve.all_frames:
         return    
+    #Only the baked range is cleaned. Keys before and after it are animation that the bake did not touch
+    baked_frames = set(smartfcurve.all_frames)
+    first_frame, last_frame = min(baked_frames), max(baked_frames)
     i = 0
-    btc = bpy.context.scene.btc
-    frame_start, frame_end = btc.bake_range
 
     while i < len(keyframes):
         key = keyframes[i]
-
-        #if it's custom frame range then skip frames that are not included
-        
-        # if btc.bake_range_type == 'CUSTOM':
-        if not frame_start < key.co[0] < frame_end and btc.bake_range_type == 'CUSTOM':
-            i += 1
-            continue
-
-        if round(key.co[0], 2) not in smartfcurve.all_frames:
+        frame = round(key.co[0], 2)
+        if first_frame <= frame <= last_frame and frame not in baked_frames:
             keyframes.remove(key)
         else:
             i += 1
@@ -1862,11 +1863,22 @@ def smartbake_write_keyframes(scene, smartframes, smartfcus, chain = None, bake_
         
     # print('writing keyframes time 0.7.7', time.time() - starttime)
     
+def fit_handles(p0, p1, p2, p3, t1, t2):
+    '''The two inner control values of the cubic bezier that starts at p0, ends at p3
+    and passes through p1 at t1 and through p2 at t2 (0 < t1 < t2 < 1)'''
+    a1, b1 = 3 * (1 - t1)**2 * t1, 3 * (1 - t1) * t1**2
+    a2, b2 = 3 * (1 - t2)**2 * t2, 3 * (1 - t2) * t2**2
+    r1 = p1 - (1 - t1)**3 * p0 - t1**3 * p3
+    r2 = p2 - (1 - t2)**3 * p0 - t2**3 * p3
+    det = a1 * b2 - a2 * b1
+    return (r1 * b2 - r2 * b1) / det, (a1 * r2 - a2 * r1) / det
+
 def add_interpolations(smartfcus):
     #turn inbetween keyframes values to handles
     for smartfcurve in smartfcus.values():
         fcu = smartfcurve.fcu
         keys = fcu.keyframe_points
+        inbetweens = set(smartfcurve.inbetweens)
 
         i = 0
         while i < len(keys)-3:
@@ -1876,32 +1888,36 @@ def add_interpolations(smartfcus):
                 continue
             
             #skip inbetweens
-            if frame in smartfcurve.inbetweens:
+            if frame in inbetweens:
                 i +=1
                 continue
             
             if smartfcurve.interpolations[frame] != 'BEZIER':
                 i +=1
                 continue
+
+            #the next two keys have to be the inbetweens of this key, keys that are a frame apart have none
+            if round(keys[i+1].co[0], 2) not in inbetweens or round(keys[i+2].co[0], 2) not in inbetweens:
+                i +=1
+                continue
+
             #keyframes
-            P0 = keys[i].co[1]
-            P3 = keys[i+3].co[1]
+            frame_start, P0 = keys[i].co
+            frame_end, P3 = keys[i+3].co
+            gap = frame_end - frame_start
             
             #inbetweens
-            P1 = keys[i+1].co[1]
-            P2 = keys[i+2].co[1]
-            
-            P1_frame = keys[i+1].co[0]
-            P2_frame = keys[i+2].co[0]
-            
-            cp1 = (1/6)*( -5*P0 + 18*P1 - 9*P2 + 2*P3)
-            cp2 = (1/6)*(  2*P0 -  9*P1 +18*P2 - 5*P3)
+            P1_frame, P1 = keys[i+1].co
+            P2_frame, P2 = keys[i+2].co
+
+            cp1, cp2 = fit_handles(P0, P1, P2, P3, (P1_frame - frame_start) / gap, (P2_frame - frame_start) / gap)
 
             keys[i].handle_right_type = 'FREE'
             keys[i+3].handle_left_type = 'FREE'
             
-            keys[i].handle_right = [P1_frame, cp1]
-            keys[i+3].handle_left = [P2_frame, cp2]
+            #handles on a third of the gap make the curve a plain cubic over time, which is what was fitted
+            keys[i].handle_right = [frame_start + gap / 3, cp1]
+            keys[i+3].handle_left = [frame_start + gap * 2 / 3, cp2]
             
             i += 3
             
@@ -1950,7 +1966,7 @@ def count_fcurve_ranges(obj, posebones):
 #         return {'FINISHED'}
 def check_for_actions(obj):
     '''checking if any action exist in the object, either active action or in the nla'''
-    if not obj:
+    if not obj or obj.animation_data is None:
         return False
     if obj.animation_data.action:
         return True
