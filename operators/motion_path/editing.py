@@ -40,8 +40,8 @@ from .velocity import calculate_velocities
 from .notifications import check_notification, get_notification_text, remove_notification
 from .handles import (
     align_handles, get_distance, get_handles, get_rotation_difference, get_side_auto,
-    handles_frame_remove, handles_selection_clear, key_change, keys_blocked, moves_head, mp_update_keyframes,
-    settle_dropped_keys, still_space,
+    acting_constraints, handles_frame_remove, handles_selection_clear, key_change, keys_blocked, moves_head,
+    mp_update_keyframes, settle_dropped_keys, settle_dropped_turns, still_space,
 )
 from .points import add_distance_to_cyclic, add_distance_to_points, update_mp_points
 
@@ -476,8 +476,8 @@ def apply_moved_keys(self, context, event, key, coord_3d):
         frames_local_distance = dict()
         #the parents and the object, when they are the same on every frame
         space = still_space(self, context, obj, posebone) if self.channels == 'HEADS' else None
-        #where each key was dropped, for a bone whose constraints can move its head
-        settle = key == 'keyframe' and self.channels == 'HEADS' and moves_head(posebone)
+        #where each key was dropped, for a bone whose constraints can move its head, or turn it on a rotation path
+        settle = key == 'keyframe' and (moves_head(posebone) if self.channels == 'HEADS' else self.posemode and acting_constraints(posebone))
         dropped = {frame : Vector(self.bones_keyframes_coords[obj_bonename][frame]) for frame in frames_distance} if settle else None
         for frame in frames_distance.keys():
             if self.channels == 'HEADS':
@@ -491,7 +491,8 @@ def apply_moved_keys(self, context, event, key, coord_3d):
         #apply the coordinates and distance to all the selected keyframes and handles
         mp_update_keyframes(self, context, obj_bonename, frames_local_distance, key) #
         if settle:
-            unreached += [(obj_bonename, frame) for frame in settle_dropped_keys(self, context, posebone, obj_bonename, dropped)]
+            settled = settle_dropped_keys if self.channels == 'HEADS' else settle_dropped_turns
+            unreached += [(obj_bonename, frame) for frame in settled(self, context, posebone, obj_bonename, dropped)]
         update_frames.update(frames_distance.keys())
         
     if context.scene.frame_current_final != self.frame_current:

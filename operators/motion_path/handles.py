@@ -658,6 +658,56 @@ def settle_dropped_keys(self, context, bone, obj_bonename, dropped):
             break
     return [frame for frame, error in errors.items() if error.length > 1e-3]
 
+def acting_constraints(owner):
+    '''True when a constraint of the owner acts: not muted, with some influence'''
+    return any(not constraint.mute and constraint.influence > 0.0 for constraint in owner.constraints)
+
+def settle_dropped_turns(self, context, bone, obj_bonename, dropped):
+    '''Correct the rotation keys of a bone whose own constraints turn it (Copy Rotation at part influence, a damped
+    track, a limit) until its tail points where each key was dropped on the rotation path: in rounds, each with the
+    scene evaluated on the key's frame. The turn taken from the evaluated pose would align the tail if nothing turned
+    it; how much of each turn the tail followed (the gain) scales the next one. A turn that does not bring the tail
+    closer is taken back, so a key that a constraint holds stays and does not drift. Returns the keys that stayed
+    away from their drop'''
+    obj = bone.id_data
+    scene = context.scene
+    frames = dict.fromkeys(dropped)
+    last = dict()
+    angles = dict()
+    gains = dict()
+    for _ in range(SETTLE_ROUNDS):
+        corrections = dict()
+        taken_back = dict()
+        for frame in list(frames):
+            scene.frame_set(int(frame))
+            head = obj.matrix_world @ bone.head
+            tail = obj.matrix_world @ bone.tail
+            aim = dropped_point(self, context, obj_bonename, dropped[frame]) - head
+            angle = (tail - head).angle(aim, 0.0)
+            if frame in angles:
+                if angle > angles[frame] * 0.9:
+                    #no closer: the last turn goes back, and the key stays
+                    taken_back[frame] = [-value for value in last[frame]]
+                    del frames[frame]
+                    continue
+                #the part of the last turn the tail followed
+                gains[frame] = min(max(gains.get(frame, 1.0) * (1.0 - angle / angles[frame]), 0.05), 2.0)
+            angles[frame] = angle
+            if angle < 1e-5:
+                del frames[frame]
+                continue
+            turn = get_rotation_difference('keyframe', self, context, bone, obj_bonename, frame)
+            scale = 1.0 / gains.get(frame, 1.0)
+            last[frame] = key_change(self, context, bone, obj_bonename, frame, [value * scale for value in turn], 'keyframe')
+            corrections[frame] = last[frame]
+        corrections.update(taken_back)
+        if not corrections:
+            break
+        mp_update_keyframes(self, context, obj_bonename, corrections, 'keyframe')
+        if not frames:
+            break
+    return [frame for frame, angle in angles.items() if angle > 1e-3]
+
 def location_space(self, obj, bone):
     '''The space the location of the bone or object is in, in world space, on the frame the scene stands on:
     its parents and its rest position. Taken from the evaluated pose, which holds the bone's own constraints: a

@@ -229,6 +229,9 @@ Version 0.2.0, December 2026:
     stays at the closest place and the tool says so. Its handles are drawn
     where the bone is with their values, and a dragged handle lands where
     it was dropped.
+  - On a rotation path, a key of a bone that its own constraints turn
+    (Copy Rotation at part influence, a track, a limit) is settled until the
+    bone points where the key was dropped.
   - Cursor Offset draws the path from the 3D cursor also on a rig that is
     moved, turned or scaled; it was off by the rig's own transform.
   - A key or handle dragged on the path moves by how far the mouse travels;
