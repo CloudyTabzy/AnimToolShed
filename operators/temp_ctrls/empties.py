@@ -225,6 +225,9 @@ class BakeToEmpties(SetupOperator, bpy.types.Operator, WorldSpaceProperties):
         layout.separator()
         col = layout.column()
         col.prop(self, 'smartbake')
+        row = col.row()
+        row.active = self.smartbake
+        row.prop(self, 'smartbake_margin')
         split = layout.split(factor = 0.9)
         split.prop(self, 'con_back')
         split.prop(self, 'filter_bool', icon = 'FILTER')

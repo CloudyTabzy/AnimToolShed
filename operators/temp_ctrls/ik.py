@@ -285,6 +285,7 @@ class TempIK(SetupOperator, bpy.types.Operator):
     use_hierarchies: bpy.props.BoolProperty(name = 'Keep Separate Hierarchies', description = "Use all the different hierarchies included in the selection", default = False)
     
     smartbake: bpy.props.BoolProperty(name = 'Smart Bake', description = "Keeps keyframes count from selection and recalculate interpolation", default = False)
+    smartbake_margin: bpy.props.FloatProperty(name = 'Error Margin', description = "Smart Bake adds a key (key type Generated) where the curve between the keys misses the baked motion by more than this, in the curve's own values like the Graph Editor's Decimate: Blender units for location, radians for euler rotation. 0 keeps only the keys", default = 0.0, min = 0.0, soft_max = 0.1, step = 1, precision = 4)
     
     rotation_mode: bpy.props.EnumProperty(name = 'Rotation Mode', description="Describes what kind of setup the bone is part of", override = {'LIBRARY_OVERRIDABLE'}, 
         items = [('PRESERVE', 'Preserve','Keep Rotation Order from the original selected bones', 0),
@@ -589,7 +590,7 @@ class TempIK(SetupOperator, bpy.types.Operator):
 
         for chain in session.ik_chains:
             if action is not None:
-                smartbake_to_ik(context, session.selected, chain, self.smartbake)
+                smartbake_to_ik(context, session.selected, chain, self.smartbake, self.smartbake_margin)
             #remove the constraints from the temp ctrls
             constraints_clear(set(chain.ctrls_to_bake + chain.ctrls))
             #the IK turns the bones between, only their scale was baked: they start from their rest pose again
@@ -664,6 +665,9 @@ class TempIK(SetupOperator, bpy.types.Operator):
         layout.separator()
         col = layout.column()
         col.prop(self, 'smartbake')
+        row = col.row()
+        row.active = self.smartbake
+        row.prop(self, 'smartbake_margin')
         col.prop(self, 'bake_org')
         col.prop(btc, 'add_ik_ctrl')
         split = layout.split(factor=0.58, align = True)

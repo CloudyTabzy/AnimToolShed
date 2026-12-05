@@ -34,6 +34,7 @@ from .rig import (
 )
 from .fcurves import check_for_actions, deselect_all_fcurves
 from .bake import smartbake, smartbake_to_ctrls
+from .state import smartbake_fit
 
 class BakeTempCtrls(bpy.types.Operator):
     """Bake all the bones with constraints to the Temp Ctrls"""
@@ -42,8 +43,9 @@ class BakeTempCtrls(bpy.types.Operator):
     bl_options = {'REGISTER', 'UNDO'}
 
     def execute(self, context):
-        with anim_tools.unreached.collecting():
+        with anim_tools.unreached.collecting(), smartbake_fit.collecting():
             result = self.bake_back(context)
+        smartbake_fit.report(self)
         anim_tools.unreached.report(self, ("its controller's pose", "their controllers' pose"))
         return result
 

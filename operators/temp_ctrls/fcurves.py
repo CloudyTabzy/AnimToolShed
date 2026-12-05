@@ -19,6 +19,7 @@
 
 """The F-curves of bones and controllers: frame ranges, the keys to keep and the curves a bake writes to."""
 
+import math
 import bpy
 import numpy as np
 from ...core import animdata
@@ -209,19 +210,20 @@ class smartfcu:
                 self.handle_left_types[frame] = self.handle_right_types[frame] = 'FREE'
 
     def add_inbetweens(self):
-        '''Two frames inside every gap between keys. The values baked on them are turned into handles afterwards.
-        Whole frames are used when the gap has room for them: what is baked from is often keyed on
-        whole frames only, and is then not exact in between'''
+        '''The frames inside every gap between keys: every whole frame. The curve between the keys is fitted to
+        the values baked on them afterwards (add_interpolations in bake.py), and they are removed. A gap without
+        room for two whole frames gets the frames a third and two thirds into it: what is baked from is often
+        keyed on whole frames only, and is then not exact in between'''
         self.inbetweens = []
         for i, frame in enumerate(self.frames[:-1]):
             next_frame = self.frames[i+1]
             gap = next_frame - frame
             if gap <= 1:
                 continue
-            first, second = round(frame + gap/3), round(frame + gap*2/3)
-            if not frame < first < second < next_frame:
-                first, second = round(frame + gap/3, 2), round(frame + gap*2/3, 2)
-            self.inbetweens += [first, second]
+            inside = list(range(math.floor(frame) + 1, math.ceil(next_frame)))
+            if len(inside) < 2:
+                inside = [round(frame + gap/3, 2), round(frame + gap*2/3, 2)]
+            self.inbetweens += inside
         self.inbetweens.sort()
         self.all_frames += sorted(self.frames + self.inbetweens)
     

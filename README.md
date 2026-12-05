@@ -116,6 +116,15 @@ Version 0.2.0, December 2026:
     whose pose stays as it is no longer waits for a scene update.
   - Smart Bake fits the curve after a key that came from another layer or
     from the controller.
+  - Smart Bake says how close it came: it bakes every frame between the keys,
+    and after a setup or a bake back reports how far the curves are off the
+    motion between the keys, on which bone and frame. A new Error Margin
+    under Smart Bake (in each setup's options and in the bake settings) adds
+    keys only where the curve misses by more, until every frame is within it,
+    on all channels of that bone. Added keys have the key type Generated, so
+    they stand apart from your own keys in the Dope Sheet. At 0, the default,
+    only your keys are kept, as before, and a setup baked back without edits
+    gives the motion back unchanged.
   - Track mode keeps the motion: from a script or "Adjust Last Operation" the
     targets were put back on the heads of the bones, which then turned; the
     empties of Bake to Empties and "Add Empties" were placed away from their

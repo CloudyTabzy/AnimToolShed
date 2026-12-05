@@ -115,6 +115,9 @@ class TEMPCTRLS_PT_Panel(ANIMTOOLBOX_PT_Panel, bpy.types.Panel):
                 row.prop(btc, 'smartbake', text = 'Smart Bake')
                 row.prop(btc, 'bake_layers', text = 'All Layers')
                 row = insidebox.row()
+                row.active = btc.smartbake
+                row.prop(btc, 'smartbake_margin')
+                row = insidebox.row()
                 row.label(text = 'From:')
                 row.prop(btc, 'from_origin', text = 'Origin') 
                 row.prop(btc, 'from_ctrl', text = 'Ctrls')

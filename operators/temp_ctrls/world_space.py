@@ -44,6 +44,7 @@ class WorldSpaceProperties:
 
     bake: bpy.props.BoolProperty(name = 'Bake Temp Ctrls', description = "Bakes Temp Ctrls, keeps them constrained when unchecked", default = True)
     smartbake: bpy.props.BoolProperty(name = 'Smart Bake', description = "Keeps keyframes count from selection and recalculate interpolation", default = False)
+    smartbake_margin: bpy.props.FloatProperty(name = 'Error Margin', description = "Smart Bake adds a key (key type Generated) where the curve between the keys misses the baked motion by more than this, in the curve's own values like the Graph Editor's Decimate: Blender units for location, radians for euler rotation. 0 keeps only the keys", default = 0.0, min = 0.0, soft_max = 0.1, step = 1, precision = 4)
     
     twist: bpy.props.BoolProperty(name = 'Include Twist', description = "Use Track To constraint to include the twist rotation", default = True)
 
@@ -210,6 +211,9 @@ class WorldSpaceCtrls(SetupOperator, bpy.types.Operator, WorldSpaceProperties):
         layout.separator()
         col = layout.column()
         col.prop(self, 'smartbake')
+        row = col.row()
+        row.active = self.smartbake
+        row.prop(self, 'smartbake_margin')
         col.prop(self, 'orientation')
         split = layout.split(factor = 0.9)
         split.prop(self, 'con_back')

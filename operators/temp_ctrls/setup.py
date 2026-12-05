@@ -26,7 +26,7 @@ import mathutils
 from .. import anim_tools
 from ...core import library
 from ...core import quiet
-from .state import session
+from .state import session, smartbake_fit
 from .registry import (
     add_bone_setup_id, add_id, get_controllers_controlled, register_ctrl, remove_empty_item,
     remove_id, remove_org_bone_id,
@@ -85,12 +85,13 @@ class SetupOperator:
             if result is not None:
                 return result
         try:
-            with anim_tools.unreached.collecting():
+            with anim_tools.unreached.collecting(), smartbake_fit.collecting():
                 result = self.finish(context)
                 session.clear()
                 if result == {'FINISHED'}:
                     self.setup_other_rigs(context, getattr(self, 'other_rigs', None) or [])
                     keep_on_overrides()
+            smartbake_fit.report(self)
             anim_tools.unreached.report(self, ("its baked pose", "their baked pose"))
             return result
         finally:

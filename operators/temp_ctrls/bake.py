@@ -24,7 +24,9 @@ from mathutils import Matrix
 from .. import anim_tools
 from ...core import selection
 from ...core import animdata
+from ...core import lookup
 from .registry import find_empty_ctrl
+from .state import smartbake_fit
 from .constraints import get_con_influence, get_constrained_bones
 from .rig import find_pole_vector, get_bone_matrix
 from .fcurves import (
@@ -145,11 +147,13 @@ def smartbake_to_ctrls(context, self, posebones, ctrls, ctrl_rig = None, distanc
     smartframes = sorted(smartframes)
     
     smartbake_write_keyframes(scene, smartframes, smartfcus, bake_ctrls = True)
-      
-    add_interpolations(smartfcus)
+
+    #a setup has its own Error Margin; a bake back that bakes to controllers again uses the scene's
+    margin = getattr(self, 'smartbake_margin', None)
+    add_interpolations(smartfcus, scene.btc.smartbake_margin if margin is None else margin)
     scene.frame_set(frame_current)
 
-def smartbake_to_ik(context, posebones, chain, sb):
+def smartbake_to_ik(context, posebones, chain, sb, margin = 0.0):
     
     scene = context.scene
     frame_current = scene.frame_current
@@ -242,12 +246,12 @@ def smartbake_to_ik(context, posebones, chain, sb):
                 smartfcurve.add_interpolations()
                 smartfcus.update({(fcu.data_path, fcu.array_index) : smartfcurve})
 
-    #every curve is baked on its keys and on the two frames inside each gap that its handles are fitted to, as in
-    #the other bakes: with the keys alone the gaps were not fitted
+    #every curve is baked on its keys and on the frames inside each gap that its handles are fitted to, as in the
+    #other bakes: with the keys alone the gaps were not fitted
     frames = sorted(set(smartframes).union(*(smartfcurve.all_frames for smartfcurve in smartfcus.values())))
     smartbake_write_keyframes(scene, frames, smartfcus, chain, bake_ctrls = True)
-     
-    add_interpolations(smartfcus)
+
+    add_interpolations(smartfcus, margin)
     scene.frame_set(frame_current)
 
 def get_ctrl_matrix(bone, fcu, smartfcurve, chain, bones_matrices, bones_goals = None):
@@ -433,6 +437,13 @@ def write_keyframes(scene, smartframes, smartfcus, chain, bake_ctrls, posebones)
     #Looking a frame up in a set does not get slower with the length of the animation
     smartfcus_frames = [(smartfcurve, set(smartfcurve.all_frames)) for smartfcurve in smartfcus.values()]
 
+    #the curves of one bone or object are fitted together afterwards, and the report names it (add_interpolations)
+    for smartfcurve in smartfcus.values():
+        bone = getattr(smartfcurve, 'ctrlbone', None) if bake_ctrls else smartfcurve.posebone
+        if bone is not None:
+            smartfcurve.fit_key = lookup.item_key(bone)
+            smartfcurve.fit_name = bone.name
+
     for frame_index, frame in enumerate(smartframes):
         scene.frame_set(frame = int(frame), subframe = round(frame % 1, 2))
 
@@ -565,67 +576,191 @@ def fit_handles(p0, p1, p2, p3, t1, t2):
     det = a1 * b2 - a2 * b1
     return (r1 * b2 - r2 * b1) / det, (a1 * r2 - a2 * r1) / det
 
-def add_interpolations(smartfcus):
-    #turn inbetween keyframes values to handles
-    for smartfcurve in smartfcus.values():
+#the names of the transform channels in a report, as Blender shows them
+CHANNEL_NAMES = {'location' : 'Location', 'rotation_euler' : 'Euler Rotation', 'rotation_quaternion' : 'Quaternion Rotation',
+                 'rotation_axis_angle' : 'Axis-Angle Rotation', 'scale' : 'Scale'}
+
+def channel_name(fcu):
+    '''The name Blender gives the channel of an F-curve, such as "X Location" or "W Quaternion Rotation"'''
+    prop = fcu.data_path.rpartition('.')[2]
+    axes = 'WXYZ' if prop in {'rotation_quaternion', 'rotation_axis_angle'} else 'XYZ'
+    axis = axes[fcu.array_index] if fcu.array_index < len(axes) else str(fcu.array_index)
+    return '%s %s' % (axis, CHANNEL_NAMES.get(prop, prop))
+
+def bezier_weights(t):
+    '''The weights of the start, the two handles and the end of a cubic bezier at t'''
+    s = 1 - t
+    return s * s * s, 3 * s * s * t, 3 * s * t * t, t * t * t
+
+class FittedCurve:
+    '''One F-curve of a Smart Bake while its gaps are fitted: the time and value of every key, and which keys are
+    the frames baked between the keys (samples). Samples that become keys are in added.'''
+
+    def __init__(self, smartfcurve):
+        self.smartfcurve = smartfcurve
+        fcu = smartfcurve.fcu
+        co = [0.0] * (2 * len(fcu.keyframe_points))
+        fcu.keyframe_points.foreach_get('co', co)
+        #key time, which is not the scene frame for an action in a moved strip
+        self.times, self.values = co[0::2], co[1::2]
+        time = smartfcurve.key_time()
+        self.frames = [round(time.to_scene(key_time), 2) for key_time in self.times]
         inbetweens = set(smartfcurve.inbetweens)
-        if not inbetweens:
+        self.samples = [frame in inbetweens for frame in self.frames]
+        self.sample_keys = {frame : key for key, frame in enumerate(self.frames) if self.samples[key]}
+        self.added = set()
+
+    def gaps(self):
+        '''The pairs of neighbouring keys with baked frames between them and a bezier curve from the first'''
+        keys = [key for key, sample in enumerate(self.samples) if not sample or key in self.added]
+        for a, b in zip(keys, keys[1:]):
+            if b - a < 2:
+                continue
+            if a not in self.added and self.smartfcurve.interpolations.get(self.frames[a]) != 'BEZIER':
+                continue
+            yield a, b
+
+    def fitted_samples(self, a, b):
+        '''The baked frames of the gap that the curve passes through: a third and two thirds into the gap, as a
+        bake back and the setup before it take the same frames, so that a motion that was not changed comes back
+        as it was. A gap with two baked frames or less passes through all of them'''
+        start, end = sorted((self.frames[a], self.frames[b]))
+        span = end - start
+        first, second = self.sample_keys.get(round(start + span / 3)), self.sample_keys.get(round(start + span * 2 / 3))
+        if first is not None and second is not None and first != second and a < first < b and a < second < b:
+            return sorted((first, second))
+        inside = list(range(a + 1, b))
+        if len(inside) <= 2:
+            return inside
+        #frames that are not whole: the two closest to a third and two thirds
+        gap = self.times[b] - self.times[a]
+        place = lambda key: (self.times[key] - self.times[a]) / gap
+        first = min(inside, key = lambda key: abs(place(key) - 1 / 3))
+        second = min((key for key in inside if key != first), key = lambda key: abs(place(key) - 2 / 3))
+        return sorted((first, second))
+
+    def fit(self, a, b):
+        '''The handles of the gap from key a to key b, on thirds of the gap so that the curve is a cubic over time,
+        through fitted_samples. Returns (right handle of a, left handle of b, largest miss on the baked frames of the
+        gap, key of the largest miss)'''
+        x0, gap = self.times[a], self.times[b] - self.times[a]
+        p0, p3 = self.values[a], self.values[b]
+        rows = []
+        for key in range(a + 1, b):
+            w0, w1, w2, w3 = bezier_weights((self.times[key] - x0) / gap)
+            rows.append((key, w1, w2, self.values[key] - w0 * p0 - w3 * p3))
+        through = self.fitted_samples(a, b)
+        if len(through) == 2:
+            first, second = through
+            c1, c2 = fit_handles(p0, self.values[first], self.values[second], p3,
+                                 (self.times[first] - x0) / gap, (self.times[second] - x0) / gap)
+        else:
+            #a single frame in the gap: both handles on the value that passes through it
+            _, w1, w2, r = rows[through[0] - a - 1]
+            c1 = c2 = r / (w1 + w2)
+        miss, where = 0.0, None
+        for key, w1, w2, r in rows:
+            difference = abs(w1 * c1 + w2 * c2 - r)
+            if difference > miss:
+                miss, where = difference, key
+        return c1, c2, miss, where
+
+    def add_key(self, frame):
+        '''The sample on the scene frame becomes a key. Returns False when the curve has no sample there'''
+        key = self.sample_keys.get(frame)
+        if key is None or key in self.added:
+            return False
+        self.added.add(key)
+        return True
+
+    def write(self):
+        '''Remove the samples that stay samples, mark the added keys, and give the keys their fitted handles.
+        Returns the largest miss and its key'''
+        keys = self.smartfcurve.fcu.keyframe_points
+        fits = [(a, b) + self.fit(a, b) for a, b in self.gaps()]
+        #the index of every key that stays, after the samples before it are removed
+        index, removed = dict(), 0
+        for key, sample in enumerate(self.samples):
+            if sample and key not in self.added:
+                keys.remove(keys[key - removed], fast = True)
+                removed += 1
+            else:
+                index[key] = key - removed
+        #Blender recalculates the automatic handles now, before the fitted ones are written: an added key had an
+        #automatic handle on its other side, and recalculating it moved the fitted one
+        if removed:
+            keys.handles_recalc()
+        for key in self.added:
+            point = keys[index[key]]
+            point.type = 'GENERATED'
+            point.interpolation = 'BEZIER'
+            point.handle_left_type = point.handle_right_type = 'FREE'
+        miss, where = 0.0, None
+        for a, b, c1, c2, gap_miss, at in fits:
+            gap = self.times[b] - self.times[a]
+            start, end = keys[index[a]], keys[index[b]]
+            start.handle_right_type = 'FREE'
+            end.handle_left_type = 'FREE'
+            #handles on a third of the gap make the curve a plain cubic over time, which is what was fitted
+            start.handle_right = (self.times[a] + gap / 3, c1)
+            end.handle_left = (self.times[a] + gap * 2 / 3, c2)
+            if gap_miss > miss:
+                miss, where = gap_miss, at
+        return miss, where
+
+def fit_group(curves, margin):
+    '''Add keys where the curves of one bone or object miss the baked motion by more than the margin, in rounds:
+    each round, in every gap that misses, the frame of the largest miss becomes a key on every curve of the bone that
+    has it baked, so the bone stays keyed together. Returns the frames that got a key'''
+    frames = set()
+    while True:
+        candidates = []
+        for curve in curves:
+            for a, b in curve.gaps():
+                _, _, miss, at = curve.fit(a, b)
+                if miss > margin:
+                    start, end = sorted((curve.frames[a], curve.frames[b]))
+                    candidates.append((miss, curve.frames[at], start, end))
+        added = []
+        for _, frame, start, end in sorted(candidates, reverse = True):
+            #one key in a gap each round, the gaps on either side of it are fitted again
+            if any(start < other < end for other in added):
+                continue
+            added.append(frame)
+        new = False
+        for frame in added:
+            for curve in curves:
+                new = curve.add_key(frame) or new
+            frames.add(frame)
+        if not new:
+            return frames
+
+def add_interpolations(smartfcus, margin = 0.0):
+    '''Turn the values baked between the keys into the handles of the keys, and remove them. With a margin above
+    0 a frame becomes a key where the curve still misses the motion by more (fit_group). What was left between the
+    keys and what was added goes to smartbake_fit, for the operator's report'''
+    groups = dict()
+    for smartfcurve in smartfcus.values():
+        if not getattr(smartfcurve, 'inbetweens', None) or smartfcurve.fcu is None:
             #nothing was baked between the keys: nothing to fit and nothing to remove
             continue
-        fcu = smartfcurve.fcu
-        keys = fcu.keyframe_points
-        #The lists of the smartfcurve hold scene frames. The keys of an action in a moved strip are stored elsewhere.
-        #Fitting changes only handles, so the frames of the keys are read once
-        frames = scene_frames(fcu, smartfcurve.key_time())
+        fit_key = getattr(smartfcurve, 'fit_key', None)
+        if fit_key is None:
+            fit_key = (smartfcurve.fcu.id_data.name, smartfcurve.fcu.data_path.rpartition('.')[0])
+        groups.setdefault(fit_key, []).append(FittedCurve(smartfcurve))
 
-        i = 0
-        while i < len(keys)-3:
-            frame = frames[i]
-            if frame not in smartfcurve.interpolations:
-                i +=1
-                continue
-            
-            #skip inbetweens
-            if frame in inbetweens:
-                i +=1
-                continue
-            
-            if smartfcurve.interpolations[frame] != 'BEZIER':
-                i +=1
-                continue
+    largest, where, added = 0.0, None, 0
+    for curves in groups.values():
+        if margin > 0:
+            added += len(fit_group(curves, margin))
+        for curve in curves:
+            miss, key = curve.write()
+            if key is not None and miss > largest:
+                smartfcurve = curve.smartfcurve
+                name = getattr(smartfcurve, 'fit_name', None) or smartfcurve.group
+                largest, where = miss, (name, channel_name(smartfcurve.fcu), curve.frames[key])
+    smartbake_fit.add(largest, where, added, margin)
 
-            #the next two keys have to be the inbetweens of this key, keys that are a frame apart have none
-            if frames[i+1] not in inbetweens or frames[i+2] not in inbetweens:
-                i +=1
-                continue
-
-            #keyframes
-            frame_start, P0 = keys[i].co
-            frame_end, P3 = keys[i+3].co
-            gap = frame_end - frame_start
-            
-            #inbetweens
-            P1_frame, P1 = keys[i+1].co
-            P2_frame, P2 = keys[i+2].co
-
-            cp1, cp2 = fit_handles(P0, P1, P2, P3, (P1_frame - frame_start) / gap, (P2_frame - frame_start) / gap)
-
-            keys[i].handle_right_type = 'FREE'
-            keys[i+3].handle_left_type = 'FREE'
-            
-            #handles on a third of the gap make the curve a plain cubic over time, which is what was fitted
-            keys[i].handle_right = [frame_start + gap / 3, cp1]
-            keys[i+3].handle_left = [frame_start + gap * 2 / 3, cp2]
-            
-            i += 3
-            
-        # removing the inbetween keyframes, after a removed key the others move up by one
-        removed = 0
-        for index, frame in enumerate(frames):
-            if frame in inbetweens:
-                keys.remove(keys[index - removed])
-                removed += 1
-        
 def smartbake(context, org_action, posebones, ids):
     '''Smart Bake back to the original controls'''
 
@@ -776,6 +911,6 @@ def smartbake(context, org_action, posebones, ids):
     #write all the keyframes
     smartbake_write_keyframes(scene, smartframes, smartfcus, posebones = posebones)
 
-    add_interpolations(smartfcus)
+    add_interpolations(smartfcus, scene.btc.smartbake_margin)
 
     scene.frame_set(frame_current)

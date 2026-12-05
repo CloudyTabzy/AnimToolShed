@@ -49,6 +49,7 @@ class TempFK(SetupOperator, bpy.types.Operator):
     
     bake: bpy.props.BoolProperty(name = 'Bake Temp Ctrls', description = "Bakes Temp Ctrls, keeps them constrained when unchecked", default = True)
     smartbake: bpy.props.BoolProperty(name = 'Smart Bake', description = "Keeps keyframes count from selection and recalculate interpolation", default = False)
+    smartbake_margin: bpy.props.FloatProperty(name = 'Error Margin', description = "Smart Bake adds a key (key type Generated) where the curve between the keys misses the baked motion by more than this, in the curve's own values like the Graph Editor's Decimate: Blender units for location, radians for euler rotation. 0 keeps only the keys", default = 0.0, min = 0.0, soft_max = 0.1, step = 1, precision = 4)
     ws_type: bpy.props.EnumProperty(name = 'Type', description="Select what type of constraints will be used", default = 'COPY',
         items = [('COPY', 'Copy Transforms','Bake to the bones heads', 0), ('TRACK', 'Track Target', 'Track the bone to an axis', 1)])
     child: bpy.props.BoolProperty(name = 'Add Extra Child Ctrls', description = "Add an child control for an overlay control", default = False, update = child_prop)
@@ -199,6 +200,9 @@ class TempFK(SetupOperator, bpy.types.Operator):
         layout.separator()
         col = layout.column()
         col.prop(self, 'smartbake')
+        row = col.row()
+        row.active = self.smartbake
+        row.prop(self, 'smartbake_margin')
         if not self.flip:
             col.prop(self, 'orientation')
         col.prop(self, 'flip')
