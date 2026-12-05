@@ -121,7 +121,7 @@ class ANIMTOOLBOX_MT_Convert_Rotations(bpy.types.Menu):
 
 class ANIMTOOLBOX_MT_operators(bpy.types.Menu):
     bl_idname = 'ANIMTOOLBOX_MT_menu_operators'
-    bl_label = "AnimToolBox"
+    bl_label = "AnimToolShed"
 
     @classmethod
     def poll(cls, context):

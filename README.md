@@ -1,10 +1,11 @@
-# AnimToolBox (CloudyTabzy Fork)
+# AnimToolShed
 
 A set of animation tools for Blender: temporary control rigs (world space, FK,
 IK), interactive keyframe offset, copy/paste of world and relative matrices,
 inbetween and mirror blending, share keyframes, relative cursor pivot, markers
 retimer, rotation mode conversion, isolate pose mode, editable motion paths,
-and the optional Multikey and Rigger Toolbox extras.
+and the optional Multikey and Rigger Toolbox extras. AnimToolShed is an
+expanded and corrected fork of AnimToolBox.
 
 Version 0.2.0. Needs **Blender 5.0 or newer**; it is developed on Blender 5.2
 LTS and tested on 5.0, 5.1 and 5.2. For older Blender versions use the
@@ -12,9 +13,9 @@ original AnimToolBox.
 
 ## Credits
 
-AnimToolBox was created by **Tal Hershkovich**. This is a fork of AnimToolBox
-v0.1.6, maintained by **CloudyTabzy**. Credit for the original design and code
-belongs to the original author.
+AnimToolBox was created by **Tal Hershkovich**. AnimToolShed is a fork of
+AnimToolBox v0.1.6, maintained by **CloudyTabzy**. Credit for the original
+design and code belongs to the original author.
 
 ## License
 
@@ -23,18 +24,24 @@ each source file.
 
 ## Installing and updating
 
-As an extension (recommended): build a zip from the `animtoolbox` folder with
+As an extension (recommended): build a zip from the add-on's folder (the root
+of the repository) with
 
 ```
-blender --command extension build --source-dir animtoolbox --output-dir .
+blender --command extension build --source-dir <add-on folder> --output-dir .
 ```
 
 then in Blender open Preferences > Get Extensions, choose "Install from Disk"
 from the menu in the top right corner and pick the zip.
 
-As a classic add-on: copy the `animtoolbox` folder into Blender's
-`scripts/addons` folder and enable "AnimToolBox (CloudyTabzy Fork)" in the
-add-on preferences.
+As a classic add-on: copy the add-on's folder into Blender's `scripts/addons`
+folder and enable "AnimToolShed" in the add-on preferences.
+
+AnimToolShed has its own extension id (`animtoolshed`), so it can be
+installed beside the original AnimToolBox. Enable only one of the two at a
+time: AnimToolShed keeps the operator and property names of AnimToolBox
+v0.1.6, so that files and scripts made with that version keep working, and
+the two would register the same names.
 
 The add-on does not update itself. New versions are published on the project's
 GitHub page: check there from time to time and install the new version over
@@ -53,7 +60,7 @@ bpy.ops.anim.bake_temp_ctrls('EXEC_DEFAULT')                 # bake back and rem
 ## Project layout
 
 ```
-animtoolbox/
+animtoolshed/
     __init__.py            entry point: bl_info, register and unregister
     blender_manifest.toml  extension manifest
     addon.py               package name, icons folder, access to the preferences
@@ -309,8 +316,9 @@ Version 0.2.0, December 2026:
 
 Restructuring of v0.1.6, December 2026:
 
-- The add-on is listed as "AnimToolBox (CloudyTabzy Fork)", with CloudyTabzy as
-  maintainer and Tal Hershkovich credited as the original author.
+- The add-on is listed under its own name, AnimToolShed (extension id
+  `animtoolshed`), with CloudyTabzy as maintainer and Tal Hershkovich
+  credited as the original author of AnimToolBox.
 - Removed the leftover Patreon link from the main panel code.
 - Removed the in-app updater, which downloaded from the original author's
   repository. Updates are distributed through GitHub instead.

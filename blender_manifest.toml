@@ -1,9 +1,9 @@
 schema_version = "1.0.0"
 
-id = "animtoolbox"
+id = "animtoolshed"
 version = "0.2.0"
-name = "AnimToolBox (CloudyTabzy Fork)"
-tagline = "A set of animation tools"
+name = "AnimToolShed"
+tagline = "Temp controls, smart bakes, motion paths and keyframe tools"
 maintainer = "CloudyTabzy"
 type = "add-on"
 
@@ -11,7 +11,7 @@ tags = ["Animation", "Rigging"]
 
 blender_version_min = "5.0.0"
 
-# Fork of AnimToolBox by Tal Hershkovich, released under the same license.
+# A fork of AnimToolBox by Tal Hershkovich, released under the same license.
 license = ["SPDX:GPL-2.0-or-later"]
 copyright = [
   "2020-2025 Tal Hershkovich",

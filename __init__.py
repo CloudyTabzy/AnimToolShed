@@ -17,17 +17,17 @@
 #
 # ***** END GPL LICENCE BLOCK *****
 
-# AnimToolBox was created by Tal Hershkovich.
-# This fork is maintained by CloudyTabzy (forked from v0.1.6, December 2026).
+# AnimToolShed is a fork of AnimToolBox, which was created by Tal Hershkovich.
+# The fork is maintained by CloudyTabzy (forked from v0.1.6, December 2026).
 # See README.md for the list of changes made in the fork.
 
 bl_info = {
-    "name": "AnimToolBox (CloudyTabzy Fork)",
-    "author": "CloudyTabzy (fork), Tal Hershkovich (original author)",
+    "name": "AnimToolShed",
+    "author": "CloudyTabzy, Tal Hershkovich (original author of AnimToolBox)",
     "version" : (0, 2, 0),
     "blender" : (5, 0, 0),
     "location": "View3D - Properties - Animation Panel",
-    "description": "A set of animation tools",
+    "description": "Temp controls, smart bakes, motion paths and keyframe tools (a fork of AnimToolBox)",
     "wiki_url": "",
     "category": "Animation"}
 

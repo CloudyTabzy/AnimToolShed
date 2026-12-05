@@ -36,7 +36,7 @@ class ANIMTOOLBOX_PT_Panel:
         return context.object is not None
 
 class ANIMTOOLBOX_PT_MainPanel(ANIMTOOLBOX_PT_Panel, bpy.types.Panel):
-    bl_label = "AnimToolBox"
+    bl_label = "AnimToolShed"
     bl_idname = "ANIMTOOLBOX_PT_MainPanel"
     bl_options = {"DEFAULT_CLOSED"}
     
