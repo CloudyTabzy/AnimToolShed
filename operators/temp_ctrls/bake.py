@@ -19,6 +19,7 @@
 
 """Smart Bake: move animation between bones and controllers, on every frame or on the original keys."""
 
+import math
 import bpy
 from mathutils import Matrix
 from .. import anim_tools
@@ -665,6 +666,12 @@ class FittedCurve:
                 miss, where = difference, key
         return c1, c2, miss, where
 
+    def value_at(self, a, b, c1, c2, key):
+        '''The value of the curve of the gap from key a to key b, with handles c1 and c2, on the time of key'''
+        x0, gap = self.times[a], self.times[b] - self.times[a]
+        w0, w1, w2, w3 = bezier_weights((self.times[key] - x0) / gap)
+        return w0 * self.values[a] + w1 * c1 + w2 * c2 + w3 * self.values[b]
+
     def add_key(self, frame):
         '''The sample on the scene frame becomes a key. Returns False when the curve has no sample there'''
         key = self.sample_keys.get(frame)
@@ -674,10 +681,9 @@ class FittedCurve:
         return True
 
     def write(self):
-        '''Remove the samples that stay samples, mark the added keys, and give the keys their fitted handles.
-        Returns the largest miss and its key'''
+        '''Remove the samples that stay samples, mark the added keys, and give the keys their fitted handles'''
         keys = self.smartfcurve.fcu.keyframe_points
-        fits = [(a, b) + self.fit(a, b) for a, b in self.gaps()]
+        fits = [(a, b) + self.fit(a, b)[:2] for a, b in self.gaps()]
         #the index of every key that stays, after the samples before it are removed
         index, removed = dict(), 0
         for key, sample in enumerate(self.samples):
@@ -695,8 +701,7 @@ class FittedCurve:
             point.type = 'GENERATED'
             point.interpolation = 'BEZIER'
             point.handle_left_type = point.handle_right_type = 'FREE'
-        miss, where = 0.0, None
-        for a, b, c1, c2, gap_miss, at in fits:
+        for a, b, c1, c2 in fits:
             gap = self.times[b] - self.times[a]
             start, end = keys[index[a]], keys[index[b]]
             start.handle_right_type = 'FREE'
@@ -704,23 +709,85 @@ class FittedCurve:
             #handles on a third of the gap make the curve a plain cubic over time, which is what was fitted
             start.handle_right = (self.times[a] + gap / 3, c1)
             end.handle_left = (self.times[a] + gap * 2 / 3, c2)
-            if gap_miss > miss:
-                miss, where = gap_miss, at
-        return miss, where
 
-def fit_group(curves, margin):
+def quaternion_angle(a, b):
+    '''The angle between the rotations of two quaternions, which need not be of unit length'''
+    length = math.sqrt(sum(value * value for value in a) * sum(value * value for value in b))
+    if length < 1e-12:
+        return math.pi
+    return 2 * math.acos(min(abs(sum(x * y for x, y in zip(a, b))) / length, 1.0))
+
+class ChannelMeasure:
+    '''How far one fitted curve is off the baked motion, in its own values'''
+
+    def __init__(self, curve):
+        self.curves = [curve]
+        fcu = curve.smartfcurve.fcu
+        self.name = channel_name(fcu)
+        self.kind = 'rotation' if 'rotation' in fcu.data_path else 'location' if fcu.data_path.endswith('location') else ''
+
+    def misses(self):
+        '''(miss, scene frame of the miss, scene frames of the gap's keys) for every fitted gap'''
+        curve = self.curves[0]
+        for a, b in curve.gaps():
+            _, _, miss, at = curve.fit(a, b)
+            if at is not None:
+                yield miss, curve.frames[at], curve.frames[a], curve.frames[b]
+
+class QuaternionMeasure:
+    '''How far the four fitted quaternion curves of a bone are off the baked rotation: the angle between the two
+    rotations, in radians like an euler rotation. The length of a quaternion does not count, Blender normalizes it
+    for the pose, and the curves between two keys are not of unit length: a channel can be far off while the
+    rotation is close'''
+
+    def __init__(self, curves):
+        self.curves = curves
+        self.name = 'Quaternion Rotation'
+        self.kind = 'rotation'
+
+    def misses(self):
+        first = self.curves[0]
+        for a, b in first.gaps():
+            fits = [curve.fit(a, b)[:2] for curve in self.curves]
+            miss, at = -1.0, None
+            for key in range(a + 1, b):
+                fitted = [curve.value_at(a, b, c1, c2, key) for curve, (c1, c2) in zip(self.curves, fits)]
+                angle = quaternion_angle(fitted, [curve.values[key] for curve in self.curves])
+                if angle > miss:
+                    miss, at = angle, key
+            if at is not None:
+                yield miss, first.frames[at], first.frames[a], first.frames[b]
+
+def measures_of(curves):
+    '''The measures of the curves of one bone or object: the four curves of a quaternion rotation together, when
+    they have the same keys and gaps, every other curve on its own'''
+    quaternions = dict()
+    for curve in curves:
+        fcu = curve.smartfcurve.fcu
+        if fcu.data_path.endswith('rotation_quaternion'):
+            quaternions.setdefault(fcu.data_path, dict())[fcu.array_index] = curve
+    together = set()
+    measures = []
+    for parts in quaternions.values():
+        if sorted(parts) != [0, 1, 2, 3]:
+            continue
+        ordered = [parts[index] for index in range(4)]
+        first = ordered[0]
+        if all(curve.frames == first.frames and curve.samples == first.samples and list(curve.gaps()) == list(first.gaps())
+               for curve in ordered[1:]):
+            measures.append(QuaternionMeasure(ordered))
+            together.update(map(id, ordered))
+    measures += [ChannelMeasure(curve) for curve in curves if id(curve) not in together]
+    return measures
+
+def fit_group(curves, measures, margin):
     '''Add keys where the curves of one bone or object miss the baked motion by more than the margin, in rounds:
     each round, in every gap that misses, the frame of the largest miss becomes a key on every curve of the bone that
     has it baked, so the bone stays keyed together. Returns the frames that got a key'''
     frames = set()
     while True:
-        candidates = []
-        for curve in curves:
-            for a, b in curve.gaps():
-                _, _, miss, at = curve.fit(a, b)
-                if miss > margin:
-                    start, end = sorted((curve.frames[a], curve.frames[b]))
-                    candidates.append((miss, curve.frames[at], start, end))
+        candidates = [(miss, frame, min(first, last), max(first, last))
+                      for measure in measures for miss, frame, first, last in measure.misses() if miss > margin]
         added = []
         for _, frame, start, end in sorted(candidates, reverse = True):
             #one key in a gap each round, the gaps on either side of it are fitted again
@@ -751,14 +818,16 @@ def add_interpolations(smartfcus, margin = 0.0):
 
     largest, where, added = 0.0, None, 0
     for curves in groups.values():
+        measures = measures_of(curves)
         if margin > 0:
-            added += len(fit_group(curves, margin))
+            added += len(fit_group(curves, measures, margin))
+        name = getattr(curves[0].smartfcurve, 'fit_name', None) or curves[0].smartfcurve.group
+        for measure in measures:
+            for miss, frame, _, _ in measure.misses():
+                if miss > largest:
+                    largest, where = miss, (name, measure.name, frame, measure.kind)
         for curve in curves:
-            miss, key = curve.write()
-            if key is not None and miss > largest:
-                smartfcurve = curve.smartfcurve
-                name = getattr(smartfcurve, 'fit_name', None) or smartfcurve.group
-                largest, where = miss, (name, channel_name(smartfcurve.fcu), curve.frames[key])
+            curve.write()
     smartbake_fit.add(largest, where, added, margin)
 
 def smartbake(context, org_action, posebones, ids):

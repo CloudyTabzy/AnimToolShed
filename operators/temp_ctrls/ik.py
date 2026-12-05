@@ -285,7 +285,7 @@ class TempIK(SetupOperator, bpy.types.Operator):
     use_hierarchies: bpy.props.BoolProperty(name = 'Keep Separate Hierarchies', description = "Use all the different hierarchies included in the selection", default = False)
     
     smartbake: bpy.props.BoolProperty(name = 'Smart Bake', description = "Keeps keyframes count from selection and recalculate interpolation", default = False)
-    smartbake_margin: bpy.props.FloatProperty(name = 'Error Margin', description = "Smart Bake adds a key (key type Generated) where the curve between the keys misses the baked motion by more than this, in the curve's own values like the Graph Editor's Decimate: Blender units for location, radians for euler rotation. 0 keeps only the keys", default = 0.0, min = 0.0, soft_max = 0.1, step = 1, precision = 4)
+    smartbake_margin: bpy.props.FloatProperty(name = 'Error Margin', description = "Smart Bake adds a key (key type Generated) where the curve between the keys misses the baked motion by more than this: Blender units for location, radians for rotation (for a quaternion, the angle between the rotations), plain values for scale. 0 keeps only the keys", default = 0.0, min = 0.0, soft_max = 0.1, step = 1, precision = 4)
     
     rotation_mode: bpy.props.EnumProperty(name = 'Rotation Mode', description="Describes what kind of setup the bone is part of", override = {'LIBRARY_OVERRIDABLE'}, 
         items = [('PRESERVE', 'Preserve','Keep Rotation Order from the original selected bones', 0),

@@ -121,10 +121,19 @@ Version 0.2.0, December 2026:
     motion between the keys, on which bone and frame. A new Error Margin
     under Smart Bake (in each setup's options and in the bake settings) adds
     keys only where the curve misses by more, until every frame is within it,
-    on all channels of that bone. Added keys have the key type Generated, so
-    they stand apart from your own keys in the Dope Sheet. At 0, the default,
-    only your keys are kept, as before, and a setup baked back without edits
-    gives the motion back unchanged.
+    on all channels of that bone. The margin is in Blender units for
+    location and in radians for rotation (for a quaternion, the angle between
+    the rotations). Added keys have the key type Generated, so they stand
+    apart from your own keys in the Dope Sheet. At 0, the default, only your
+    keys are kept, as before, and a setup baked back without edits gives the
+    motion back unchanged. The bake back follows what the controllers do: a
+    setup made with Smart Bake has controllers that are themselves off
+    between the keys (it reports by how much), so give it the same Error
+    Margin.
+  - A setup with Smart Bake baked back no longer flips a quaternion key whose
+    neighbour lies on the other side of the quaternion sphere (a turn past
+    half a turn): the bone came back up to half a turn off between those two
+    keys.
   - Track mode keeps the motion: from a script or "Adjust Last Operation" the
     targets were put back on the heads of the bones, which then turned; the
     empties of Bake to Empties and "Add Empties" were placed away from their

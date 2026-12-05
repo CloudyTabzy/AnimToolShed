@@ -21,6 +21,7 @@
 the keys."""
 
 import contextlib
+import math
 
 class SetupSession:
     '''The Temp Ctrls setup that is being built.
@@ -51,8 +52,9 @@ class SetupSession:
 
 session = SetupSession()
 
-#a curve that misses the baked motion by less than this between the keys is not worth a report
-SMARTBAKE_REPORT_MISS = 1e-4
+#a curve that misses the baked motion by less than this between the keys is not worth a report: a thousandth of a
+#unit, or 0.06 degrees of an euler rotation
+SMARTBAKE_REPORT_MISS = 1e-3
 
 class SmartBakeFit:
     '''How close Smart Bake came to the baked motion between the keys, for the operator's report.
@@ -67,7 +69,7 @@ class SmartBakeFit:
 
     def clear(self):
         self.miss = 0.0           # the largest difference between a fitted curve and the motion on a baked frame
-        self.where = None         # (item name, channel name, scene frame) of that difference
+        self.where = None         # (item name, channel name, scene frame, 'rotation' or 'location' or '') of it
         self.added = 0            # frames that got a key because a gap missed by more than the margin
         self.margin = 0.0         # the largest Error Margin of the bakes
         self.last_message = None  # what the last report() said, None when there was nothing to say
@@ -97,9 +99,13 @@ class SmartBakeFit:
                 self.added, self.margin)
         if self.miss < SMARTBAKE_REPORT_MISS or (self.margin and self.miss <= self.margin):
             return None
-        name, channel, frame = self.where
-        return ('Smart Bake kept only the keys: between them the curves are up to %.3g off the motion (%s, %s, frame %g). '
-                'Raise its Error Margin to add keys where they miss' % (self.miss, name, channel, frame))
+        name, channel, frame, kind = self.where
+        if kind == 'rotation':
+            off = '%.2g degrees' % math.degrees(self.miss)
+        else:
+            off = '%.3g%s' % (self.miss, ' units' if kind == 'location' else '')
+        return ('Smart Bake kept only the keys: between them the curves are up to %s off the motion (%s, %s, frame %g). '
+                'Raise its Error Margin to add keys where they miss' % (off, name, channel, frame))
 
     def report(self, operator):
         '''Show the line of message() on the operator. Returns it, or None'''
