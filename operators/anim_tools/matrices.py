@@ -227,7 +227,7 @@ class PasteMatrix(bpy.types.Operator):
             
 
             for frame in sorted(frame_range + inbetweens):
-                scene.frame_set(int(frame), subframe = frame % 1)
+                animdata.set_scene_frame(scene, frame)
                 if obj.mode == 'POSE':
                     #first get all the bones and matrices before writing back
                     bones_matrices = dict()
@@ -768,7 +768,7 @@ class PasteRelativeMatrix(bpy.types.Operator):
             locked_fcus = get_locked_fcus(obj)
 
             for frame in sorted(frame_range+inbetweens):
-                scene.frame_set(int(frame))
+                animdata.set_scene_frame(scene, frame)
                 if obj.mode == 'POSE':
                     bones_matrices = dict()
                     goals = dict()

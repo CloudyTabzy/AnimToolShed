@@ -257,6 +257,14 @@ def _tweak_strip(owner, start, rate):
     return None
 
 
+def set_scene_frame(scene, frame):
+    """Go to a scene frame that may lie between two frames. The whole frame is the floor: int() rounds toward
+    0, which puts a time before frame 0 a frame late (-2.33 on -1.33), and frame_set(int(frame)) drops the part
+    between two frames altogether."""
+    whole = math.floor(frame)
+    scene.frame_set(int(whole), subframe=frame - whole)
+
+
 def tweaked_range(owner):
     """The first and the last scene frame of the strip that is edited in tweak mode, or None outside tweak
     mode. A key outside it is not played, and on a reversed strip it moves the action's frame range, by which

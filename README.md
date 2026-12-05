@@ -209,6 +209,11 @@ Version 0.2.0, December 2026:
   - The Rigger Toolbox is greyed out on an override, because the armature of
     an override stays linked.
 - Copy and paste matrix
+  - Pasting over the selected keys keeps the matrix (or for the relative
+    paste, the offset) between the keys too: the frames between two whole
+    frames that the paste fits the curve through were evaluated on the whole
+    frame (relative paste) or, before frame 0, a frame late (both), and the
+    curve was up to 0.2 units off there.
   - Pasting to a bone or an object with constraints ends at the copied matrix
     whenever the constraints allow it, also when the rig is not at the world
     origin.
