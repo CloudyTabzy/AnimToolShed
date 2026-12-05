@@ -24,11 +24,11 @@
 bl_info = {
     "name": "AnimToolShed",
     "author": "CloudyTabzy, Tal Hershkovich (original author of AnimToolBox)",
-    "version" : (0, 2, 0),
+    "version" : (1, 0, 0),
     "blender" : (5, 0, 0),
-    "location": "View3D - Properties - Animation Panel",
+    "location": "3D Viewport > Sidebar > AnimToolShed",
     "description": "Temp controls, smart bakes, motion paths and keyframe tools (a fork of AnimToolBox)",
-    "wiki_url": "",
+    "doc_url": "https://github.com/CloudyTabzy/AnimToolShed",
     "category": "Animation"}
 
 # Reloading the scripts runs this file again while the modules of the previous

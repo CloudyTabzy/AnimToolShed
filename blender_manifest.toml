@@ -1,11 +1,12 @@
 schema_version = "1.0.0"
 
 id = "animtoolshed"
-version = "0.2.0"
+version = "1.0.0"
 name = "AnimToolShed"
 tagline = "Temp controls, smart bakes, motion paths and keyframe tools"
 maintainer = "CloudyTabzy"
 type = "add-on"
+website = "https://github.com/CloudyTabzy/AnimToolShed"
 
 tags = ["Animation", "Rigging"]
 
@@ -25,5 +26,6 @@ paths_exclude_pattern = [
   "/.gitignore",
   "/.gitattributes",
   "/tests/",
+  "/media/",
   "*.zip",
 ]
