@@ -21,8 +21,9 @@
 
 The panels follow Blender's own layout: actions as buttons with an icon and a label, settings in columns with the
 label on the left (use_property_split), and settings that are not needed all the time in sections that fold
-(layout.panel_prop, whose open state is one of the add-on's existing booleans). The icons are Blender's own, so they
-follow the theme. Every button and setting has a tooltip; an operator that cannot run says why in its tooltip."""
+(layout.panel_prop, whose open state is one of the add-on's existing booleans). The add-on's own icons (icons.py) are
+used where the original sidebar used them, and new ones in the same style for what the fork added; Blender's icons for
+the rest. Every button and setting has a tooltip; an operator that cannot run says why in its tooltip."""
 
 import bpy
 from bpy.utils import register_class
@@ -38,11 +39,29 @@ def settings_layout(layout):
     col.use_property_decorate = False
     return col
 
+def custom(name):
+    '''The id of one of the add-on's own icons, for icon_value'''
+    return preview_collections["main"][name].icon_id
+
 def section(layout, data, prop, text, icon):
-    '''A section that folds, kept open or closed by the boolean data.prop. Returns its body, None while closed'''
+    '''A section that folds, kept open or closed by the boolean data.prop. Returns its body, None while closed.
+    icon: one of Blender's icons, or the name of one of the add-on's own'''
     header, body = layout.panel_prop(data, prop)
-    header.label(text = text, icon = icon)
+    if icon in preview_collections["main"]:
+        header.label(text = text, icon_value = custom(icon))
+    else:
+        header.label(text = text, icon = icon)
     return body
+
+def prop_with_icon(layout, data, prop, text, icon):
+    '''A setting in a settings_layout column with one of the add-on's icons beside its label: Blender draws no icon
+    inside a number field. The label takes the share of the width that use_property_split gives labels'''
+    split = layout.split(factor = 0.4, align = True)
+    split.use_property_split = False
+    label = split.row()
+    label.alignment = 'RIGHT'
+    label.label(text = text, icon_value = custom(icon))
+    split.prop(data, prop, text = "")
 
 def object_icon(obj):
     return {'ARMATURE' : 'OUTLINER_OB_ARMATURE', 'EMPTY' : 'OUTLINER_OB_EMPTY', 'CAMERA' : 'OUTLINER_OB_CAMERA',
@@ -66,8 +85,7 @@ class ANIMTOOLBOX_PT_MainPanel(ANIMTOOLBOX_PT_Panel, bpy.types.Panel):
         return True
 
     def draw_header(self, context):
-        custom_icons = preview_collections["main"]
-        self.layout.label(text = '', icon_value = custom_icons["animtoolbox"].icon_id)
+        self.layout.label(text = '', icon_value = custom("animtoolbox"))
 
     def draw(self, context):
         '''What the tools will work on, and what to do when there is nothing yet'''
@@ -89,9 +107,9 @@ class ANIMTOOLBOX_PT_MainPanel(ANIMTOOLBOX_PT_Panel, bpy.types.Panel):
             col.label(text = "Pose Mode gives the bone tools", icon = 'INFO')
         setups = len(scene.btc.ctrl_items)
         if setups:
-            col.label(text = "%d Temp Ctrls controller%s in the scene" % (setups, '' if setups == 1 else 's'), icon = 'CON_ARMATURE')
+            col.label(text = "%d Temp Ctrls controller%s in the scene" % (setups, '' if setups == 1 else 's'), icon_value = custom("puppet"))
         if scene.emp.motion_path:
-            col.label(text = "Editable motion path is on", icon = 'CURVE_PATH')
+            col.label(text = "Editable motion path is on", icon_value = custom("mt"))
 
 class TEMPCTRLS_PT_Panel(ANIMTOOLBOX_PT_Panel, bpy.types.Panel):
     bl_label = "Temp Controls"
@@ -99,7 +117,7 @@ class TEMPCTRLS_PT_Panel(ANIMTOOLBOX_PT_Panel, bpy.types.Panel):
     bl_parent_id = 'ANIMTOOLBOX_PT_MainPanel'
 
     def draw_header(self, context):
-        self.layout.label(text = "", icon = 'CON_ARMATURE')
+        self.layout.label(text = "", icon_value = custom("puppet"))
 
     def draw(self, context):
         obj = context.object
@@ -128,10 +146,10 @@ class TEMPCTRLS_PT_Panel(ANIMTOOLBOX_PT_Panel, bpy.types.Panel):
         layout.separator(type = 'LINE')
         row = layout.row(align = True)
         row.scale_y = 1.4
-        row.operator('anim.bake_temp_ctrls', text = "Bake Temp Ctrls", icon = 'KEYTYPE_KEYFRAME_VEC')
-        row.operator('anim.remove_bones_constraints', text = "Cleanup", icon = 'TRASH')
+        row.operator('anim.bake_temp_ctrls', text = "Bake Temp Ctrls", icon_value = custom("oven"))
+        row.operator('anim.remove_bones_constraints', text = "Cleanup", icon_value = custom("trash"))
 
-        body = section(layout, btc, 'bakesettings', "Bake & Cleanup Settings", 'SETTINGS')
+        body = section(layout, btc, 'bakesettings', "Bake & Cleanup Settings", 'bake_settings')
         if body:
             col = settings_layout(body)
             row = col.row(align = True)
@@ -146,7 +164,7 @@ class TEMPCTRLS_PT_Panel(ANIMTOOLBOX_PT_Panel, bpy.types.Panel):
                 sub.prop(btc, 'smartbake', text = "Smart Bake")
                 margin = sub.column()
                 margin.active = btc.smartbake
-                margin.prop(btc, 'smartbake_margin', text = "Error Margin")
+                prop_with_icon(margin, btc, 'smartbake_margin', "Margin", 'error_margin')
                 sub.prop(btc, 'bake_layers', text = "All Layers")
                 sub = col.column(heading = "Keys From")
                 sub.prop(btc, 'from_origin', text = "Original Bones")
@@ -161,14 +179,14 @@ class TEMPCTRLS_PT_Panel(ANIMTOOLBOX_PT_Panel, bpy.types.Panel):
                 sub.active = btc.clean_constraints and btc.clean_ctrls
                 sub.prop(btc, 'rebake_to_org', text = "Rebake to Bones")
 
-        body = section(layout, btc, 'linksettings', "Chains", 'DECORATE_LINKED')
+        body = section(layout, btc, 'linksettings', "Chains", 'chains')
         if body:
             row = body.row(align = True)
-            row.operator('anim.link_temp_chains', text = "Link", icon = 'LINKED')
+            row.operator('anim.link_temp_chains', text = "Link", icon = 'DECORATE_LINKED')
             row.operator('anim.unlink_temp_chains', text = "Unlink", icon = 'UNLINKED')
             settings_layout(body).prop(btc, 'link_to', text = "Link To")
 
-        body = section(layout, ui, 'temp_ctrls_shapes', "Controllers", 'MESH_DATA')
+        body = section(layout, ui, 'temp_ctrls_shapes', "Controllers", 'controllers')
         if body:
             ctrl = obj.animtoolbox.controller if obj.animtoolbox.controller else obj
             enabled = ctrl.animtoolbox.ctrls_enabled
@@ -181,8 +199,8 @@ class TEMPCTRLS_PT_Panel(ANIMTOOLBOX_PT_Panel, bpy.types.Panel):
             col.prop(btc, 'target', text = "Affect")
 
         row = layout.row(align = True)
-        row.prop(btc, 'selection', text = "")
-        row.operator('anim.btc_selections', text = "Select", icon = 'RESTRICT_SELECT_OFF')
+        row.prop(btc, 'selection', text = "", icon = 'CON_ARMATURE')
+        row.operator('anim.btc_selections', text = "Select", icon = 'CONSTRAINT_BONE')
 
 class ANIMTOOLBOX_PT_Tools(ANIMTOOLBOX_PT_Panel, bpy.types.Panel):
     bl_label = "Animation Tools"
@@ -190,7 +208,7 @@ class ANIMTOOLBOX_PT_Tools(ANIMTOOLBOX_PT_Panel, bpy.types.Panel):
     bl_parent_id = 'ANIMTOOLBOX_PT_MainPanel'
 
     def draw_header(self, context):
-        self.layout.label(text = "", icon = 'ACTION')
+        self.layout.label(text = "", icon_value = custom("toolbox"))
 
     def draw(self, context):
         obj = context.object
@@ -208,26 +226,26 @@ class ANIMTOOLBOX_PT_Tools(ANIMTOOLBOX_PT_Panel, bpy.types.Panel):
         col = layout.column(align = True)
         col.prop(atb, 'keyframes_offset', text = "Keyframe Offset", slider = True)
         row = col.row(align = True)
-        row.operator('anim.apply_keyframes_offset', text = "Apply", icon = 'CHECKMARK')
-        row.operator('anim.select_keyframes_offset', text = "Select Keys", icon = 'RESTRICT_SELECT_OFF')
+        row.operator('anim.apply_keyframes_offset', text = "Apply", icon_value = custom("apply"))
+        row.operator('anim.select_keyframes_offset', text = "Select Keys", icon_value = custom("select"))
 
         col = layout.column(align = True)
         col.scale_y = 1.15
-        col.operator('anim.share_keyframes', text = "Share Keyframes", icon = 'KEYFRAME')
-        col.operator('anim.smart_bake_to_keys', text = "Smart Bake to Keys", icon = 'KEYTYPE_GENERATED_VEC')
-        col.operator('anim.relative_cursor', icon = 'PIVOT_CURSOR', depress = ui.relative_cursor,
+        col.operator('anim.share_keyframes', text = "Share Keyframes", icon_value = custom("sharekeys"))
+        col.operator('anim.smart_bake_to_keys', text = "Smart Bake to Keys", icon_value = custom("smart_bake_keys"))
+        col.operator('anim.relative_cursor', icon_value = custom("relative_cursor"), depress = ui.relative_cursor,
                      text = "Relative Cursor Pivot: On" if ui.relative_cursor else "Relative Cursor Pivot")
-        col.operator('anim.markers_retimer', icon = 'MARKER_HLT', depress = ui.markers_retimer,
+        col.operator('anim.markers_retimer', icon_value = custom("retime"), depress = ui.markers_retimer,
                      text = "Markers Retimer: On" if ui.markers_retimer else "Markers Retimer")
 
-        body = section(layout, ui, 'copy_paste_matrix', "Copy & Paste Matrix", 'COPYDOWN')
+        body = section(layout, ui, 'copy_paste_matrix', "Copy & Paste Matrix", 'copy_matrix')
         if body:
             for text, icon, copy, paste in (("World", 'WORLD', 'anim.copy_matrix', 'anim.paste_matrix'),
                                             ("Relative", 'LINKED', 'anim.copy_relative_matrix', 'anim.paste_relative_matrix')):
                 split = body.split(factor = 0.36, align = True)
                 split.label(text = text, icon = icon)
                 row = split.row(align = True)
-                row.operator(copy, text = "Copy", icon = 'COPYDOWN')
+                row.operator(copy, text = "Copy", icon = 'DUPLICATE')
                 row.operator(paste, text = "Paste", icon = 'PASTEDOWN')
             col = settings_layout(body)
             col.prop(atb, 'range_type', text = "Paste To")
@@ -237,7 +255,7 @@ class ANIMTOOLBOX_PT_Tools(ANIMTOOLBOX_PT_Panel, bpy.types.Panel):
                 row.prop(atb, 'bake_frame_end', text = "End")
                 row.operator('anim.markers_bakerange', text = "", icon = 'MARKER', depress = atb.bake_frame_range)
 
-        body = section(layout, ui, 'Inbetweens', "Inbetweens", 'IPO_EASE_IN_OUT')
+        body = section(layout, ui, 'Inbetweens', "Inbetweens", 'sliders')
         if body:
             col = body.column()
             col.prop(ui, 'inbetween_worldmatrix', text = "World Matrix", slider = True)
@@ -259,7 +277,7 @@ class MULTIKEY_PT_Panel(ANIMTOOLBOX_PT_Panel, bpy.types.Panel):
     bl_options = {"DEFAULT_CLOSED"}
 
     def draw_header(self, context):
-        self.layout.label(text = "", icon = 'KEYINGSET')
+        self.layout.label(text = "", icon_value = custom("multikey"))
 
     def draw(self, context):
         layout = self.layout
@@ -267,7 +285,7 @@ class MULTIKEY_PT_Panel(ANIMTOOLBOX_PT_Panel, bpy.types.Panel):
         row = layout.row(align = True)
         row.scale_y = 1.2
         row.operator("animtoolbox.multikey", icon = 'ACTION_TWEAK')
-        row.prop(ui.multikey, 'selectedbones', text = "", icon = 'RESTRICT_SELECT_OFF')
+        row.prop(ui.multikey, 'selectedbones', text = "", icon_value = custom("selected_bones"))
         col = settings_layout(layout)
         col.prop(ui.multikey, 'scale', text = "Scale")
         col.prop(ui.multikey, 'randomness', text = "Randomness", slider = True)
@@ -279,7 +297,7 @@ class ANIMTOOLBOX_PT_MotionPath(ANIMTOOLBOX_PT_Panel, bpy.types.Panel):
     bl_options = {"DEFAULT_CLOSED"}
 
     def draw_header(self, context):
-        self.layout.label(text = "", icon = 'CURVE_PATH')
+        self.layout.label(text = "", icon_value = custom("mt"))
 
     def draw(self, context):
         layout = self.layout
@@ -288,7 +306,7 @@ class ANIMTOOLBOX_PT_MotionPath(ANIMTOOLBOX_PT_Panel, bpy.types.Panel):
 
         row = layout.row()
         row.scale_y = 1.4
-        row.operator('object.motion_path_operator', depress = running, icon = 'PAUSE' if running else 'PLAY',
+        row.operator('object.motion_path_operator', depress = running, icon_value = custom("mt"),
                      text = "Stop Motion Path" if running else "Start Editable Motion Path")
 
         col = settings_layout(layout)
@@ -298,7 +316,7 @@ class ANIMTOOLBOX_PT_MotionPath(ANIMTOOLBOX_PT_Panel, bpy.types.Panel):
         row.prop(emp, 'cursor_offset', text = "Cursor Offset", icon = 'PIVOT_CURSOR', toggle = True)
 
         header, body = layout.panel("ANIMTOOLSHED_motion_path_editing", default_closed = False)
-        header.label(text = "Editing", icon = 'TOOL_SETTINGS')
+        header.label(text = "Editing", icon_value = custom("path_edit"))
         if body:
             body.prop(emp, 'select_circle', text = "Selection Brush", icon = 'MESH_CIRCLE', toggle = True)
             row = body.row(align = True)
@@ -313,7 +331,7 @@ class ANIMTOOLBOX_PT_MotionPath(ANIMTOOLBOX_PT_Panel, bpy.types.Panel):
                 col.prop(emp, 'radius', text = "Radius")
             body.operator('anim.go_to_keyframe', icon = 'NEXT_KEYFRAME')
 
-        body = section(layout, emp, 'settings', "Display", 'OVERLAY')
+        body = section(layout, emp, 'settings', "Display", 'path_colors')
         if body:
             col = settings_layout(body)
             col.prop(emp, 'frame_range', text = "Frame Range")
@@ -353,7 +371,7 @@ class ANIMTOOLBOX_PT_Display(ANIMTOOLBOX_PT_Panel, bpy.types.Panel):
     bl_options = {"DEFAULT_CLOSED"}
 
     def draw_header(self, context):
-        self.layout.label(text = "", icon = 'RESTRICT_VIEW_OFF')
+        self.layout.label(text = "", icon_value = custom("display"))
 
     def draw(self, context):
         scene = context.scene
@@ -361,9 +379,9 @@ class ANIMTOOLBOX_PT_Display(ANIMTOOLBOX_PT_Panel, bpy.types.Panel):
         layout = self.layout
         col = layout.column(align = True)
         col.scale_y = 1.15
-        col.operator('anim.isolate_pose_mode', icon = 'POSE_HLT', depress = atb.isolate_pose_mode,
+        col.operator('anim.isolate_pose_mode', icon_value = custom("isolate"), depress = atb.isolate_pose_mode,
                      text = "Isolate Pose Mode: On" if atb.isolate_pose_mode else "Isolate Pose Mode")
-        col.operator('anim.switch_collections_visibility', icon = 'HIDE_OFF', depress = atb.col_vis,
+        col.operator('anim.switch_collections_visibility', icon = 'OUTLINER_COLLECTION' if atb.col_vis else 'COLLECTION_COLOR_06', depress = atb.col_vis,
                      text = "All Bone Collections Shown" if atb.col_vis else "Show All Bone Collections")
         split = layout.split(factor = 0.4, align = True)
         split.label(text = "Gizmo Size")
@@ -389,7 +407,7 @@ class RIGGERTOOLBOX_PT_Panel(ANIMTOOLBOX_PT_Panel, bpy.types.Panel):
         col.scale_y = 1.15
         col.operator("armature.add_bbone_widgets", text = "Add B-Bone Widgets", icon = 'IPO_BEZIER')
         col.operator("armature.add_chain_ctrls", text = "Add Chain Controls", icon = 'OUTLINER_DATA_ARMATURE')
-        col.operator("armature.merge", text = "Merge Rigs", icon = 'AUTOMERGE_ON')
+        col.operator("armature.merge", text = "Merge Rigs", icon = 'MOD_ARMATURE')
 
 # Panels that move to the tab chosen in the add-on preferences. The panels of
 # the optional extras are added to the list while the extras are switched on.

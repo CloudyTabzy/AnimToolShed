@@ -32,7 +32,10 @@ icons_list = {'relative_cursor' : 'relative_cursor.png', 'puppet' : 'puppet.png'
               'mt' : 'curve.png', 'toolbox' : 'tools.png', 'oven' : 'oven.png', 'retime' : 'retime.png', 'copy_matrix' : 'copy_world.png',
               'sharekeys' : 'sharekeys.png', 'sliders' : 'sliders.png', 'keyframe_offset' : 'keyframes_offset.png', 'display' : 'display.png',
               'trash' : 'trash.png', 'apply' : 'apply.png', 'select' : 'select.png',
-              'multikey' : 'multikey.png', 'selected_bones' : 'selected_bones.png'}
+              'multikey' : 'multikey.png', 'selected_bones' : 'selected_bones.png',
+              #added by the fork, drawn in the style of the original icons
+              'smart_bake_keys' : 'smart_bake_keys.png', 'bake_settings' : 'bake_settings.png', 'error_margin' : 'error_margin.png',
+              'chains' : 'chains.png', 'controllers' : 'controllers.png', 'path_edit' : 'path_edit.png', 'path_colors' : 'path_colors.png'}
 
 def register():
     # Note that preview collections returned by bpy.utils.previews

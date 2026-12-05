@@ -15,7 +15,10 @@ original AnimToolBox.
 
 AnimToolBox was created by **Tal Hershkovich**. AnimToolShed is a fork of
 AnimToolBox v0.1.6, maintained by **CloudyTabzy**. Credit for the original
-design and code belongs to the original author.
+design, code and icons belongs to the original author. The icons the fork
+added (Smart Bake to Keys, Error Margin, the bake settings, chains,
+controllers, and the motion path's editing and display) are drawn in the
+style of the original ones, partly from their artwork.
 
 ## License
 
@@ -131,7 +134,8 @@ Version 0.2.0, December 2026:
   names the active object and bone, the selection and what is running;
   Temp Controls, Animation Tools, Motion Path and Viewport are panels of
   their own, and the settings not needed all the time fold away. Buttons
-  carry Blender's own icons and readable labels, every button and setting
+  carry the add-on's own icons (new ones for what the fork added, in the
+  same style) or Blender's, and readable labels; every button and setting
   has a tooltip that says what it does, and a greyed-out button says why it
   cannot run (bones have to be selected in Pose Mode, the markers retimer
   needs two markers, Multikey needs auto keying off). Wrong tooltips of the
