@@ -21,6 +21,7 @@
 
 import bpy
 from .. import anim_tools
+from ...addon import ADDON_PACKAGE
 from ...core import animdata
 from ...core import library
 import math
@@ -652,13 +653,23 @@ def object_still(obj):
         obj = obj.parent
     return True
 
+def frame_scripts():
+    '''True when a handler of another add-on or of the file runs on a change of frame: it can move anything'''
+    for handlers in (bpy.app.handlers.frame_change_pre, bpy.app.handlers.frame_change_post):
+        for handler in handlers:
+            module = getattr(handler, '__module__', None) or ''
+            if module != ADDON_PACKAGE and not module.startswith(ADDON_PACKAGE + '.'):
+                return True
+    return False
+
 def still_space(self, context, obj, bone):
     '''The space the location of the bone or the object is in (location_space), when it is the same on every
     frame; None when it may not be. Then the parents and the object are not animated, driven or constrained, in no
     strip either, no IK moves them, and the bone takes its parents' transforms the plain way. Placing a handle or
     dropping a key needs the scene evaluated on its frame otherwise, which is what a release spends its time on in a
-    heavy scene. Not in camera space, where the camera can move'''
-    if in_camera_space(self, context):
+    heavy scene. Not in camera space, where the camera can move, and not while a script of another add-on or of the
+    file runs on every change of frame'''
+    if in_camera_space(self, context) or frame_scripts():
         return None
     if not self.posemode:
         if obj.constraints or obj.rigid_body is not None or not object_still(obj.parent):
