@@ -212,6 +212,7 @@ class MotionPathOperator(bpy.types.Operator):
         self.initial_coord = None #the starting point of the coords when starting to move them with g or mouse press
         self.prev_view_matrix = context.region_data.view_matrix.copy() #caluclating 2d coordinates only when view and window matrixchange
         self.prev_window_matrix = context.region_data.window_matrix.copy()
+        self.prev_region = context.region.as_pointer()
         
         self.items = context.selected_pose_bones if self.posemode else context.selected_objects
         
@@ -575,7 +576,9 @@ class MotionPathOperator(bpy.types.Operator):
         """Find the 3D viewport area and region under the mouse cursor."""
         wm = context.window_manager
         mouse_x, mouse_y = event.mouse_x, event.mouse_y
-        for window in wm.windows:
+        #the events come from the window the tool runs in, in its coordinates: an area of another window that covers
+        #the same coordinates is not under the mouse
+        for window in ([context.window] if context.window is not None else wm.windows):
             if not window.screen:
                 continue
             # Check bounds
@@ -592,7 +595,8 @@ class MotionPathOperator(bpy.types.Operator):
                 for region in area.regions:
                     if region.type != 'WINDOW':
                         continue
-                    if region.x <= mouse_x <= (region.x + region.width) or region.y <= mouse_y <= (region.y + region.height):
+                    #inside the region both ways: a view split in four has four main regions
+                    if region.x <= mouse_x <= (region.x + region.width) and region.y <= mouse_y <= (region.y + region.height):
                         self.area = area
                         self.region = region # Get the main region
                         self.region_data = region.data

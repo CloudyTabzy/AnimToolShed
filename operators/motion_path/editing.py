@@ -272,9 +272,12 @@ def edit_motion_path_update(self, context, event):
         coords_2d_update(self, context)
             
     #if view angle is changed then update the 2d coords of the keyframess
-    if self.prev_view_matrix != self.region_data.view_matrix or self.prev_window_matrix != self.region_data.window_matrix:
+    #or when the mouse is over another region: two regions of a view split in four can share their matrices
+    if (self.prev_view_matrix != self.region_data.view_matrix or self.prev_window_matrix != self.region_data.window_matrix
+            or self.prev_region != self.region.as_pointer()):
         self.prev_view_matrix = self.region_data.view_matrix.copy()
         self.prev_window_matrix = self.region_data.window_matrix.copy()
+        self.prev_region = self.region.as_pointer()
         coords_2d_update(self, context)
                 
     mouse_hover_keyframe(self, event)

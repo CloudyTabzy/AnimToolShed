@@ -205,6 +205,9 @@ Version 0.2.0, December 2026:
   - A key that a scaled strip plays between two frames has handles and takes
     a new handle type; a handle type chosen with no key selected is no longer
     applied to the next key; Shift pressed outside the view counts.
+  - In a view split in four every region can be edited, not only one, and
+    with more than one window the path takes the region under the mouse in
+    the window it runs in.
   - Camera space draws the path where the camera sees the motion on Blender
     5.2 too, and a key or a handle dragged in camera space moves the bone to
     where the camera of its frame sees the point it was dropped on.
