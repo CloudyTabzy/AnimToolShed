@@ -92,7 +92,7 @@ class ANIMTOOLBOX_PT_MainPanel(ANIMTOOLBOX_PT_Panel, bpy.types.Panel):
         return True
 
     def draw_header(self, context):
-        self.layout.label(text = '', icon_value = custom("animtoolbox"))
+        self.layout.label(text = '', icon_value = custom("animtoolshed"))
 
     def draw(self, context):
         '''What the tools will work on, and what to do when there is nothing yet'''

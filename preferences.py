@@ -121,7 +121,7 @@ class AnimToolBoxPreferences(bpy.types.AddonPreferences):
         layout.separator(type = 'LINE')
         module = sys.modules.get(ADDON_PACKAGE)
         version = ".".join(str(number) for number in getattr(module, "bl_info", {}).get("version", ()))
-        layout.label(text = "AnimToolShed %s, a fork of AnimToolBox by Tal Hershkovich" % version)
+        layout.label(text = "AnimToolShed %s, a fork of AnimToolBox by Tal Hershkovich" % version, **icon_options('animtoolshed'))
 
 def settings_column(layout):
     '''Labels on the left, values on the right, as in Blender's own preferences'''
@@ -209,7 +209,7 @@ def draw_motion_path(prefs, layout, context):
         row.operator("anim.atb_preferences_preset", text = "Reset Colors", icon = 'LOOP_BACK').preset = 'RESET_INTERACTION'
 
 # The icon of each shortcut in the Keymap tab: the add-on's own where the sidebar uses it for the tool
-SHORTCUT_ICONS = {"Gizmo Bigger": 'ADD', "Gizmo Smaller": 'REMOVE', "AnimToolShed Menu": 'animtoolbox', "Temp Ctrls Menu": 'puppet',
+SHORTCUT_ICONS = {"Gizmo Bigger": 'ADD', "Gizmo Smaller": 'REMOVE', "AnimToolShed Menu": 'animtoolshed', "Temp Ctrls Menu": 'puppet',
                   "Bake Temp Ctrls": 'oven', "Smart Bake to Keys": 'smart_bake_keys', "Editable Motion Path": 'mt',
                   "Copy Matrix": 'copy_matrix', "Paste Matrix": 'PASTEDOWN'}
 

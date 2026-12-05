@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="icons/animtoolbox.png" width="96" alt="AnimToolShed logo">
+  <img src="icons/animtoolshed.png" width="96" alt="AnimToolShed logo">
 </p>
 
 <h1 align="center">AnimToolShed</h1>
@@ -215,10 +215,11 @@ The first release of AnimToolShed. Highlights:
 
 AnimToolBox was created by **Tal Hershkovich**. AnimToolShed is a fork of
 AnimToolBox v0.1.6, maintained by **CloudyTabzy**. Credit for the original
-design, code and icons belongs to the original author. The icons the fork
-added (Smart Bake to Keys, Error Margin, the bake settings, chains,
-controllers, and the motion path's editing and display) are drawn in the
-style of the original ones, partly from their artwork.
+design, code and icons belongs to the original author. The shed logo is
+drawn for the fork in the style of the original toolbox logo, and the icons
+the fork added (Smart Bake to Keys, Error Margin, the bake settings, chains,
+controllers, and the motion path's editing and display) in the style of the
+original icons, partly from their artwork.
 
 ## 📄 License
 

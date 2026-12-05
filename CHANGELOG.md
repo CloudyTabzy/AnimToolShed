@@ -8,6 +8,8 @@ version numbers follow [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- A shed logo replaces the toolbox of AnimToolBox, in the sidebar, the
+  preferences and the README. It is drawn in the style of the original logo.
 - The full list of changes moved from the README into this file.
 
 ## [1.0.0] - 2026-12-06
