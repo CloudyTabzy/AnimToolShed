@@ -27,7 +27,7 @@ import math
 import numpy as np
 from mathutils import Vector
 from .channels import add_frame_offset, get_fcu_path
-from .coords import coords_2d_update, coords_cursor_offset
+from .coords import camera_to_world, coords_2d_update, coords_cursor_offset, in_camera_space, world_to_camera
 
 def handles_selection_clear(self):
     '''Deselect every handle. The handles of keys that stay selected are kept: get_handles drops the others'''
@@ -102,6 +102,11 @@ def get_distance(key, self, context, bone, obj_bonename, frame):
         handle_frame = self.bones_handles_frames[obj_bonename][frame][0]
         
     set_scene_time(context.scene, frame if handle_frame is None else handle_frame)
+    if in_camera_space(self, context):
+        #a path in camera space draws what the camera of each frame sees: the bone goes where the camera of this
+        #frame sees the point that was dropped
+        loc_coord = camera_to_world(self, context, obj_bonename, loc_coord)
+        initial_coord = camera_to_world(self, context, obj_bonename, initial_coord)
     inverse = location_space(self, bone.id_data, bone).inverted_safe()
 
     # Converting the distance loc_coord - self.initial_coord to local space distance
@@ -142,8 +147,11 @@ def get_rotation_difference(key, self, context, pb, obj_bonename, frame):
     # --- step 1: target orientation ---
     
     head   = obj.matrix_world @ pb.head
+    if in_camera_space(self, context):
+        #the point the tail is dragged to, where the camera of this frame sees it (the cursor offset taken out)
+        loc_coord = camera_to_world(self, context, obj_bonename, loc_coord)
     # Adding the offset from the cursor offset in case it was turned on
-    if 'mp_cursor_offset' in pb.keys():
+    elif 'mp_cursor_offset' in pb.keys():
         head += Vector(pb['mp_cursor_offset'])
 
     target = (loc_coord - head).normalized()
@@ -578,6 +586,8 @@ def get_handles(self, context, only_missing = False):
                 #the parents and the object on the frame of the handle
                 scene.frame_set(int(handles_right_frame), subframe = handles_right_frame % 1)
                 handle_right_coords = handle_coords(self, obj, bone, handle_right_values)
+                if in_camera_space(self, context):
+                    handle_right_coords = world_to_camera(self, context, obj_bonename, handle_right_coords)
             else:
                 # In case of rotation motion path, get only the coordinates of the tail
                 # Can eventually do this without using frame_set, just recalculating the subframe
@@ -587,22 +597,16 @@ def get_handles(self, context, only_missing = False):
                 #Getting the coordinates for the Left handles
                 scene.frame_set(int(handles_left_frame), subframe = handles_left_frame % 1)
                 handle_left_coords = handle_coords(self, obj, bone, handle_left_values)
+                if in_camera_space(self, context):
+                    handle_left_coords = world_to_camera(self, context, obj_bonename, handle_left_coords)
             else:
                 # In case of rotation motion path, get only the coordinates of the tail. The points of the path are
                 # in world space already
                 handle_left_coords = path_point_at(self, obj_bonename, handles_left_frame)
 
-            # Add Camera or Cursor offsets
+            # Add the Cursor offset (in camera space it is added on the way into the camera's view)
             if self.channels == 'HEADS':
-                if self.camera_space:
-                    i = round(frame - self.avz_frame_start[obj_bonename])
-                    scene.frame_set(int(frame), subframe = frame % 1)
-                    # Getting the offset from the actual world space position to remove from the handles
-                    cam_space_offset = bone.matrix.translation - Vector(self.bones_points[obj_bonename][i])
-                    handle_right_coords -= cam_space_offset
-                    handle_left_coords -= cam_space_offset
-
-                elif self.cursor_offset:
+                if not in_camera_space(self, context) and self.cursor_offset:
                     coords_cursor_offset(bone, handle_right_coords)
                     coords_cursor_offset(bone, handle_left_coords)
 

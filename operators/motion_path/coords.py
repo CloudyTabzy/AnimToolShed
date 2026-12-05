@@ -218,6 +218,49 @@ def unpack_hover_frame(self):
 
     return  obj_bonename, key, frame, selection, coord_3d
 
+def in_camera_space(self, context):
+    '''True when the path is baked in the space of the scene's camera, which needs a camera'''
+    return self.camera_space and context.scene.camera is not None
+
+def camera_projection(context):
+    '''The matrix with which Blender bakes a path in camera space, for the scene's camera on the frame the scene is
+    on: each point is where the camera of its frame sees the bone. From Blender 5.2 a point is in the camera's
+    normalized device coordinates (its projection times its view); before, it was relative to the camera (its view
+    only). With a lens that does not change both draw the same path'''
+    scene = context.scene
+    camera = scene.camera
+    view = camera.matrix_world.inverted()
+    if bpy.app.version < (5, 2, 0):
+        return view
+    render = scene.render
+    projection = camera.calc_matrix_camera(context.evaluated_depsgraph_get(), x = render.resolution_x, y = render.resolution_y,
+                                           scale_x = render.pixel_aspect_x, scale_y = render.pixel_aspect_y)
+    return projection @ view
+
+def project_point(matrix, point):
+    clip = matrix @ Vector(point).to_4d()
+    return clip.xyz / clip.w
+
+def item_cursor_offset(self, obj_bonename):
+    '''The cursor offset of an item of the path, a zero vector without one'''
+    objname, bonename = obj_bonename
+    obj = bpy.data.objects.get(objname)
+    item = obj.pose.bones.get(bonename) if obj is not None and self.posemode else obj
+    if not self.cursor_offset or item is None or 'mp_cursor_offset' not in item.keys():
+        return Vector()
+    return Vector(item['mp_cursor_offset'])
+
+def camera_to_world(self, context, obj_bonename, coord):
+    '''A point drawn on a path in camera space, as the world point that the camera on the frame the scene is on sees
+    there: the path draws what the camera of each frame sees from where the camera of the current frame is'''
+    ndc = project_point(self.display_projection, Vector(coord) - item_cursor_offset(self, obj_bonename))
+    return project_point(camera_projection(context).inverted(), ndc)
+
+def world_to_camera(self, context, obj_bonename, coord):
+    '''A world point on the frame the scene is on, as a path in camera space draws it'''
+    ndc = project_point(camera_projection(context), coord)
+    return project_point(self.display_unprojection, ndc) + item_cursor_offset(self, obj_bonename)
+
 def coords_cursor_offset(item, coord):
     if 'mp_cursor_offset' not in item.keys():
         return
@@ -243,17 +286,12 @@ def add_cursor_offset(self, context, obj_bonename, item):
     
         item['mp_cursor_offset'] = c_loc - item_loc
 
-    if self.camera_space:
-        cam = context.scene.camera
-        M_cam = np.array(cam.matrix_world, dtype=np.float32)
-        # Getting the camera orientation from its matrix
-        R = np.array(M_cam[:3, :3], dtype=np.float32)
-        
-        if self.cursor_offset and 'mp_cursor_offset' in item:
-            # Add the camera space to the cursor offset
-            cursor_offset_cam = item['mp_cursor_offset'] @ R
-            # Adding the cursor offset to the camera space points
-            self.camspace_points[obj_bonename] += cursor_offset_cam
+    if in_camera_space(self, context) and obj_bonename in self.camspace_points:
+        #the points in camera space are the camera's coordinates: the offset is added to the drawn points, which are
+        #drawn again from those coordinates on every change of frame
+        from .points import add_camera_space
+        add_camera_space(self, context, obj_bonename)
+        return
 
     distance = item['mp_cursor_offset']
 

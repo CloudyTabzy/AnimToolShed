@@ -29,7 +29,10 @@ from .channels import (
     add_frame_offset, available_for_update, frame_range_reset, get_fcu_path, get_next_frame,
     get_previous_frame, restrict_range, update_mp_bones_keys,
 )
-from .coords import add_cursor_offset, coords_2d_update, update_keyframe_coords
+from .coords import (
+    add_cursor_offset, camera_projection, coords_2d_update, in_camera_space, item_cursor_offset, project_point,
+    update_keyframe_coords,
+)
 from .handles import get_handles
 
 def add_distance_to_cyclic(self, frame, i, obj_bonename, distance):
@@ -91,19 +94,21 @@ def check_frame_change(self, context):
     
     self.frame_current = context.scene.frame_current_final
 
-    if self.camera_space:
-        keyframe_coords = self.bones_keyframes_coords.copy()
+    if in_camera_space(self, context):
+        old_projection = getattr(self, 'display_projection', None)
         for obj_bonename in self.mp_bone_names:
             add_camera_space(self, context, obj_bonename)
         
         update_keyframe_coords(self)
         
-        # updating handles offset
-        for obj_bonename, frames_coords in self.bones_handles_left.items():
-            for frame, coords in frames_coords.items():
-                offset = Vector(self.bones_keyframes_coords[obj_bonename][frame] - keyframe_coords[obj_bonename][frame])
-                coords += offset
-                self.bones_handles_right[obj_bonename][frame] += offset
+        # the handles are drawn through the camera as well: what the old camera saw, drawn from the new one
+        if old_projection is not None:
+            for handles in (self.bones_handles_left, self.bones_handles_right):
+                for obj_bonename, frames_coords in handles.items():
+                    offset = item_cursor_offset(self, obj_bonename)
+                    for frame, coords in frames_coords.items():
+                        ndc = project_point(old_projection, Vector(coords) - offset)
+                        frames_coords[frame] = project_point(self.display_unprojection, ndc) + offset
 
         coords_2d_update(self, context)
 
@@ -537,8 +542,8 @@ def get_mp_points(self, context, included = None):
         range_type = 'MANUAL'
 
         avz_mp = obj.pose.animation_visualization.motion_path if self.posemode else obj.animation_visualization.motion_path
-        if avz_mp.use_camera_space_bake != emp.camera_space :
-            avz_mp.use_camera_space_bake = emp.camera_space
+        if avz_mp.use_camera_space_bake != in_camera_space(self, context):
+            avz_mp.use_camera_space_bake = in_camera_space(self, context)
 
         if self.posemode:
             bpy.ops.pose.paths_calculate(range = range_type, bake_location = emp.channels)
@@ -612,15 +617,14 @@ def get_mp_points(self, context, included = None):
 
 
 def add_camera_space(self, context, obj_bonename):
-    # Adding the camera matrix to the vectors
-    cam = context.scene.camera
-
-    # Adding the camera matrix to the vectors
-    M_cam = np.array(cam.matrix_world, dtype=np.float32)
-    R = np.array(M_cam[:3, :3], dtype=np.float32)
-    T = np.array(M_cam[:3, 3], dtype=np.float32)
-
-    self.bones_points[obj_bonename] = self.camspace_points[obj_bonename] @ R.T + T
+    '''Blender bakes a path in camera space with the camera of each frame (camera_projection). The path draws its
+    points where the camera of the current frame sees them, which is the motion seen through the camera, at the
+    depth it had there'''
+    self.display_projection = camera_projection(context)
+    self.display_unprojection = self.display_projection.inverted()
+    ndc = np.asarray(self.camspace_points[obj_bonename], dtype = np.float64)
+    clip = np.hstack((ndc, np.ones((len(ndc), 1)))) @ np.array(self.display_unprojection).T
+    self.bones_points[obj_bonename] = clip[:, :3] / clip[:, 3:4] + np.array(item_cursor_offset(self, obj_bonename))
 
 def update_camera_space(self, context, obj, obj_bonename):
 

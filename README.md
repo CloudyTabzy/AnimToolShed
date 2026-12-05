@@ -204,6 +204,9 @@ Version 0.2.0, December 2026:
   - A key that a scaled strip plays between two frames has handles and takes
     a new handle type; a handle type chosen with no key selected is no longer
     applied to the next key; Shift pressed outside the view counts.
+  - Camera space draws the path where the camera sees the motion on Blender
+    5.2 too, and a key or a handle dragged in camera space moves the bone to
+    where the camera of its frame sees the point it was dropped on.
   - The handles are drawn where the keys put them after an undo and after
     the keys were changed in another editor. The path follows a change of
     the influence of the action on top and a track played solo, and a drag in
