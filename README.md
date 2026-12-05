@@ -137,6 +137,9 @@ Version 0.2.0, December 2026:
     setup made with Smart Bake has controllers that are themselves off
     between the keys (it reports by how much), so give it the same Error
     Margin.
+  - Smart Bake follows the motion between keys before frame 0: it went to the
+    frames between two keys there one frame late, and the curve could be half a
+    unit or 20 degrees off in that gap.
   - A setup with Smart Bake baked back no longer flips a quaternion key whose
     neighbour lies on the other side of the quaternion sphere (a turn past
     half a turn): the bone came back up to half a turn off between those two

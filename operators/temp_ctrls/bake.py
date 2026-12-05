@@ -370,6 +370,12 @@ def paste_matrices_by_level(bones_matrices, bones, ancestors_of, keeps = lambda 
                     continue
             waiting.add(bone)
 
+def set_scene_frame(scene, frame):
+    '''Go to a scene frame that may lie between two frames. The whole frame is the floor: int() rounds toward 0,
+    which put a time before frame 0 a frame late (-2.33 on -1.33)'''
+    whole = math.floor(frame)
+    scene.frame_set(frame = whole, subframe = round(frame - whole, 2))
+
 def smartbake_write_keyframes(scene, smartframes, smartfcus, chain = None, bake_ctrls = False, posebones = set()):
     '''Go through the frames, give the bones their matrices and key them'''
     #The selection does not change during a bake, while the scene is evaluated on every frame
@@ -446,7 +452,7 @@ def write_keyframes(scene, smartframes, smartfcus, chain, bake_ctrls, posebones)
             smartfcurve.fit_name = bone.name
 
     for frame_index, frame in enumerate(smartframes):
-        scene.frame_set(frame = int(frame), subframe = round(frame % 1, 2))
+        set_scene_frame(scene, frame)
 
         #assign the matrix only once for each bone
         bones_matrices = dict()
