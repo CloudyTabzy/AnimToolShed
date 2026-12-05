@@ -49,6 +49,27 @@ time: AnimToolShed keeps the operator and property names of AnimToolBox
 v0.1.6, so that files and scripts made with that version keep working, and
 the two would register the same names.
 
+## Preferences
+
+Edit > Preferences > Add-ons > AnimToolShed, in five tabs:
+
+- Interface: the sidebar tab, the selection summary at the top of the
+  sidebar, the height of the buttons (up to twice Blender's), and the menu
+  and tool icons in the header. Blender's own Resolution Scale and tooltip
+  settings are repeated there, since they change the text of every editor.
+- Temp Ctrls: what new setups start with (Smart Bake and its Error Margin,
+  controllers in front), and whether a new setup replaces one already on
+  the bones.
+- Motion Path: how close the mouse has to come to take a key, the colors
+  and sizes of the path (with a color-blind safe preset: orange and sky
+  blue instead of red and green), and the colors of keys, handles,
+  selections and brushes. A scene uses the path colors and sizes of the
+  preferences until it sets its own in the sidebar.
+- Keymap: shortcuts for the menus and the main tools. They come without a
+  key, so that they take none from Blender or another add-on: click a field
+  and press the keys to give a tool one.
+- Extras: Multikey and the Rigger Toolbox.
+
 The add-on does not update itself. New versions are published on the project's
 GitHub page: check there from time to time and install the new version over
 the old one.
@@ -141,6 +162,12 @@ Version 0.2.0, December 2026:
   needs two markers, Multikey needs auto keying off). Wrong tooltips of the
   original were corrected: the motion path's colors, channel and frame end,
   the rotation mode, the selection and cleanup tools.
+- The preferences are in tabs, with a tooltip on every setting: taller
+  buttons for the sidebar, the selection summary and the header menu can be
+  switched; new Temp Ctrls setups can start with Smart Bake and an Error
+  Margin; the motion path's colors and sizes can be set for every scene,
+  with a color-blind safe preset; and the main tools can be given
+  shortcuts in a Keymap tab.
 - Temp Ctrls
   - The four setups run from a script and from "Adjust Last Operation".
     Cancelling a setup dialog removes what it had started to build.

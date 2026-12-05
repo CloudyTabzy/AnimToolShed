@@ -46,7 +46,7 @@ from .watch import (
     compare_obj_layers, mp_frame_range_change, mp_set_handle_type, mp_set_interpolation,
     subscribe_to_names, subscribe_to_scene_frame_range,
 )
-from .settings import check_velocity_update
+from .settings import apply_display_defaults, check_velocity_update
 
 def mp_value_update(scene, depsgraph):
     '''dependency handler to use to avoid modal operator repeating on every mouse move, 
@@ -160,6 +160,7 @@ class MotionPathOperator(bpy.types.Operator):
             emp.motion_path = False
             return {'CANCELLED'}
         emp.motion_path = True
+        apply_display_defaults(emp, context.preferences.addons[ADDON_PACKAGE].preferences)
 
 
         flags.undo = False

@@ -157,9 +157,11 @@ class ANIMTOOLBOX_MT_operators(bpy.types.Menu):
             layout.operator('anim.isolate_pose_mode', icon_value = custom_icons["isolate"].icon_id, depress = scene.animtoolbox.isolate_pose_mode)
             layout.operator('object.motion_path_operator', text = 'Editable Motion Path', depress = scene.emp.motion_path, icon_value = custom_icons["mt"].icon_id)
             layout.separator()
-            layout.prop(context.preferences.addons[ADDON_PACKAGE].preferences, 'quick_menu', text = 'Use Quick Icons Menu')
+            layout.prop(context.preferences.addons[ADDON_PACKAGE].preferences, 'quick_menu', text = 'Header Icons')
 
 def draw_menu(self, context):
+    if not context.preferences.addons[ADDON_PACKAGE].preferences.show_header_menu:
+        return
     if context.mode == 'OBJECT' or context.mode == 'POSE':
         layout = self.layout
         scene = context.scene

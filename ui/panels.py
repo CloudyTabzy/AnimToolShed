@@ -29,7 +29,7 @@ import bpy
 from bpy.utils import register_class
 from bpy.utils import unregister_class
 
-from ..addon import ADDON_PACKAGE
+from ..addon import ADDON_PACKAGE, get_preferences
 from .icons import preview_collections
 
 def settings_layout(layout):
@@ -42,6 +42,13 @@ def settings_layout(layout):
 def custom(name):
     '''The id of one of the add-on's own icons, for icon_value'''
     return preview_collections["main"][name].icon_id
+
+def scaled(layout, context):
+    '''A panel's layout, with buttons as tall as the Button Height preference makes them'''
+    scale = get_preferences(context).button_scale
+    if scale != 1.0:
+        layout.scale_y = scale
+    return layout
 
 def section(layout, data, prop, text, icon):
     '''A section that folds, kept open or closed by the boolean data.prop. Returns its body, None while closed.
@@ -89,12 +96,14 @@ class ANIMTOOLBOX_PT_MainPanel(ANIMTOOLBOX_PT_Panel, bpy.types.Panel):
 
     def draw(self, context):
         '''What the tools will work on, and what to do when there is nothing yet'''
-        layout = self.layout
+        layout = scaled(self.layout, context)
         obj = context.object
         scene = context.scene
         col = layout.column(align = True)
         if obj is None:
             col.label(text = "Select an object to animate", icon = 'INFO')
+            return
+        if not get_preferences(context).show_summary:
             return
         row = col.row(align = True)
         row.label(text = obj.name, icon = object_icon(obj))
@@ -120,6 +129,7 @@ class TEMPCTRLS_PT_Panel(ANIMTOOLBOX_PT_Panel, bpy.types.Panel):
         self.layout.label(text = "", icon_value = custom("puppet"))
 
     def draw(self, context):
+        scaled(self.layout, context)
         obj = context.object
         if obj is None:
             return
@@ -211,6 +221,7 @@ class ANIMTOOLBOX_PT_Tools(ANIMTOOLBOX_PT_Panel, bpy.types.Panel):
         self.layout.label(text = "", icon_value = custom("toolbox"))
 
     def draw(self, context):
+        scaled(self.layout, context)
         obj = context.object
         if obj is None:
             return
@@ -280,6 +291,7 @@ class MULTIKEY_PT_Panel(ANIMTOOLBOX_PT_Panel, bpy.types.Panel):
         self.layout.label(text = "", icon_value = custom("multikey"))
 
     def draw(self, context):
+        scaled(self.layout, context)
         layout = self.layout
         ui = context.window_manager.atb_ui
         row = layout.row(align = True)
@@ -300,6 +312,7 @@ class ANIMTOOLBOX_PT_MotionPath(ANIMTOOLBOX_PT_Panel, bpy.types.Panel):
         self.layout.label(text = "", icon_value = custom("mt"))
 
     def draw(self, context):
+        scaled(self.layout, context)
         layout = self.layout
         emp = context.scene.emp
         running = emp.motion_path
@@ -374,6 +387,7 @@ class ANIMTOOLBOX_PT_Display(ANIMTOOLBOX_PT_Panel, bpy.types.Panel):
         self.layout.label(text = "", icon_value = custom("display"))
 
     def draw(self, context):
+        scaled(self.layout, context)
         scene = context.scene
         atb = scene.animtoolbox
         layout = self.layout
@@ -400,6 +414,7 @@ class RIGGERTOOLBOX_PT_Panel(ANIMTOOLBOX_PT_Panel, bpy.types.Panel):
         self.layout.label(text = "", icon = 'MOD_ARMATURE')
 
     def draw(self, context):
+        scaled(self.layout, context)
         obj = context.object
         if obj is None:
             return

@@ -23,6 +23,7 @@ import bpy
 from mathutils import Matrix
 import math
 import mathutils
+from ...addon import get_preferences
 from .. import anim_tools
 from ...core import library
 from ...core import quiet
@@ -75,6 +76,10 @@ class SetupOperator:
     interactive = False
 
     def invoke(self, context, event):
+        #from the interface a setup starts with the Smart Bake of the preferences; its dialog can still change it
+        prefs = get_preferences(context)
+        self.smartbake = prefs.setup_smartbake
+        self.smartbake_margin = prefs.setup_margin
         self.other_rigs = other_rigs_bones(context)
         result = self.begin(context, interactive = True)
         if result is not None:

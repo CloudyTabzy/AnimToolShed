@@ -79,6 +79,34 @@ def check_velocity_update(self, context):
     
     return False
 
+# The display settings of the motion path that come from the preferences while a scene has not set its own
+DISPLAY_DEFAULTS = (('color_before', 'mp_color_before'), ('color_after', 'mp_color_after'), ('thickness', 'mp_thickness'),
+                    ('keyframe_size', 'mp_keyframe_size'), ('frame_size', 'mp_frame_size'))
+
+def same_value(a, b):
+    a = list(a) if hasattr(a, '__len__') else [a]
+    b = list(b) if hasattr(b, '__len__') else [b]
+    return len(a) == len(b) and all(abs(x - y) < 1e-5 for x, y in zip(a, b))
+
+def apply_display_defaults(emp, prefs):
+    '''Give the motion path of a scene the colors and sizes of the preferences, where the scene has not set its own:
+    a setting never set, or still holding the value the preferences gave it. The values given are kept in the
+    scene's settings ("from_preferences"), so that a later change in the preferences reaches the scene too, and a
+    change in the sidebar is the scene's own'''
+    given = dict(emp.get('from_preferences', {}))
+    for name, pref in DISPLAY_DEFAULTS:
+        own = emp.is_property_set(name) and not (name in given and same_value(getattr(emp, name), given[name]))
+        if own:
+            given.pop(name, None)
+            continue
+        value = getattr(prefs, pref)
+        value = tuple(value) if hasattr(value, '__len__') else value
+        if not same_value(getattr(emp, name), value):
+            quiet.write(emp, name, value)
+        if emp.is_property_set(name):
+            given[name] = value
+    emp['from_preferences'] = given
+
 def default_colors(self, context):
     if self.vis_type != 'VELOCITY':
         if (self.color_after.r, self.color_after.g, self.color_after.b) == (0.0, 0.0, 1.0):
