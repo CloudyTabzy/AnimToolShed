@@ -272,10 +272,11 @@ def add_cursor_offset(self, context, obj_bonename, item):
     if 'mp_cursor_offset' not in item.keys():
         c_loc = context.scene.cursor.matrix.translation
         if type(item) == bpy.types.PoseBone:
+            #in world space, like the cursor: the head and the tail of a pose bone are in the armature's space
             if context.scene.emp.channels == 'HEADS':
-                item_loc = item.head
+                item_loc = item.id_data.matrix_world @ item.head
             else:
-                item_loc = item.tail
+                item_loc = item.id_data.matrix_world @ item.tail
         else:
             item_loc = item.matrix_world.translation
     

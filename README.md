@@ -218,6 +218,8 @@ Version 0.2.0, December 2026:
     Rotation, Damped Track, Track To, Stretch To, a rotation or scale limit)
     the handles are drawn on its path and a dragged key lands where it was
     dropped.
+  - Cursor Offset draws the path from the 3D cursor also on a rig that is
+    moved, turned or scaled; it was off by the rig's own transform.
   - Where a handle lies on its key on the screen (a view along the handle)
     the mouse takes the key, and of several points in reach the nearest.
   - In a view split in four every region can be edited, not only one, and
