@@ -481,17 +481,19 @@ def sharekeys_add_missing_fcurves(obj, attr_index, fcurves):
         
     return fcurves
 
-def share_keyframes(fcu, frames):
-    
+def share_keyframes(fcu, frames, time = None):
+    '''Add the scene frames on which the keys of the F-curve are played. Owners whose actions are timed
+    differently in the NLA store the keys of one frame at other times'''
     for keyframe in fcu.keyframe_points:
         if bpy.context.scene.animtoolbox.filter_keyframes and not keyframe.select_control_point:
             continue
-        if keyframe.co[0] not in frames.keys():
-            frames.update({keyframe.co[0] : (keyframe.interpolation,  keyframe.handle_right_type, keyframe.handle_left_type)})
-    
+        frame = round(time.to_scene(keyframe.co[0]), 4) if time is not None else keyframe.co[0]
+        if frame not in frames.keys():
+            frames.update({frame : (keyframe.interpolation,  keyframe.handle_right_type, keyframe.handle_left_type)})
+
     return frames
 
-def get_fcurves_frames(selection, fcurves, all_fcurves, frames, attr_index):
+def get_fcurves_frames(selection, fcurves, all_fcurves, frames, attr_index, time = None):
 
     #get all the paths from the bones
     bone_paths = {bone.path_from_id() for bone in selection if type(bone) == bpy.types.PoseBone}
@@ -500,8 +502,8 @@ def get_fcurves_frames(selection, fcurves, all_fcurves, frames, attr_index):
         if not bone_paths and not fcu.data_path.startswith('pose.bones'):
             #in case it's just an object or data
             all_fcurves.append(fcu)
-            frames = share_keyframes(fcu, frames)
-            
+            frames = share_keyframes(fcu, frames, time)
+
             #update the dictionary with all the datapath and indeces
             attr_index.add((fcu.data_path, fcu.array_index))
             continue
@@ -521,7 +523,7 @@ def get_fcurves_frames(selection, fcurves, all_fcurves, frames, attr_index):
         attr_index.add((attr, fcu.array_index))
         
         all_fcurves.append(fcu)
-        frames = share_keyframes(fcu, frames)
+        frames = share_keyframes(fcu, frames, time)
 
         
     return frames, attr_index
@@ -561,13 +563,13 @@ class ShareKeys(bpy.types.Operator):
         attr_index_obj = set()
         actions_data_types = set()
         selected_bones = [bone for bone in context.selected_pose_bones or [] if library.can_change(bone.id_data)]
-        if selected_bones:
-            objs = {bone.id_data for bone in selected_bones}
-            obj_actions = {obj : animdata.assigned_action(obj) for obj in objs}
-            #get the fcurves from the bones
-            fcurves = self.get_fcurves_set(obj_actions)
-
-            frames, attr_index_bone = get_fcurves_frames(selected_bones, fcurves, all_fcurves, frames, attr_index_bone)
+        #the frames are those of the scene: rig by rig, as each one plays its action in time. Two rigs can have
+        #bones of the same names
+        for obj in dict.fromkeys(bone.id_data for bone in selected_bones):
+            action = animdata.assigned_action(obj)
+            fcurves = self.get_fcurves_set({obj : action})
+            bones = [bone for bone in selected_bones if bone.id_data == obj]
+            frames, attr_index_bone = get_fcurves_frames(bones, fcurves, all_fcurves, frames, attr_index_bone, animdata.time_map(obj, action))
 
         #Apply to objects that are not in pose mode or not armatures
         for obj in library.changeable(context.selected_objects):
@@ -576,7 +578,7 @@ class ShareKeys(bpy.types.Operator):
             #if there is no animation data or an action then create it
             action = self.add_get_action(obj)
             fcurves = animdata.fcurves_of(obj, action)
-            frames, attr_index_obj = get_fcurves_frames([obj], fcurves, all_fcurves, frames, attr_index_obj)
+            frames, attr_index_obj = get_fcurves_frames([obj], fcurves, all_fcurves, frames, attr_index_obj, animdata.time_map(obj, action))
 
             #An empty has no data, and most data has no animation
             if animdata.assigned_action(obj.data) is None:
@@ -584,7 +586,8 @@ class ShareKeys(bpy.types.Operator):
             #add the type of object if the data is also animated
             actions_data_types.add(obj.type)
             fcurves = animdata.assigned_fcurves(obj.data)
-            frames, attr_index_obj = get_fcurves_frames([obj],  fcurves, all_fcurves, frames, attr_index_obj)            
+            frames, attr_index_obj = get_fcurves_frames([obj],  fcurves, all_fcurves, frames, attr_index_obj,
+                                                        animdata.time_map(obj.data, animdata.assigned_action(obj.data)))
 
         #Getting all the available transforms and array index
         attr_index_bone = sorted(attr_index_bone, key=lambda x: (x[0], x[1]))
@@ -617,12 +620,19 @@ class ShareKeys(bpy.types.Operator):
         
         ####write all the keyframes####
         for obj, fcurves in obj_fcurves.items():
+            #the object that plays the F-curves, and how it plays them in time
+            owner = obj.id_data if type(obj) == bpy.types.PoseBone else obj
             for fcu in fcurves:
                 if filter_properties(context.scene.animtoolbox, fcu):
                     continue
+                time = animdata.time_map(owner, fcu.id_data)
                 found_frames = [keyframe.co[0] for keyframe in fcu.keyframe_points]
-                for frame, interpolation in frames.items():
-                    if frame in found_frames:
+                for scene_frame, interpolation in frames.items():
+                    #a strip that repeats its action has one cycle that can be keyed
+                    if time.repeats is not None and not time.plays_key_on(scene_frame):
+                        continue
+                    frame = time.to_keys(scene_frame)
+                    if any(abs(frame - found) < 1e-3 for found in found_frames):
                         continue
 
                     if len(fcu.keyframe_points):

@@ -140,6 +140,9 @@ Version 0.2.0, December 2026:
     strip that is edited in tweak mode, also when the strip is moved, scaled
     or reversed, and on an action on top of strips in every blend mode.
   - "Paste to Selected Keyframes" holds the pose between the keys.
+  - Share Keyframes shares keys on the frames of the scene: between rigs
+    whose actions are played on other frames (a strip moved in tweak mode on
+    one of them) each bone gets a key wherever one of them is played.
   - Temp Ctrls bake every cycle of a strip that repeats its action, and
     every frame where a strip fades in or out, also with Smart Bake. In tweak
     mode on a repeating strip the bake back writes the one cycle that is
