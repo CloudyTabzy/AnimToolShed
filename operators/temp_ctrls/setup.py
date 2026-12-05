@@ -40,6 +40,12 @@ from .shapes import tempctrl_shape_type
 from .fcurves import get_bone_fcurves
 from .removal import remove_selected, switch_to_original_obj
 
+def keep_on_overrides():
+    '''What a setup stores on a library override is only saved when the linked rig has the property groups too.
+    The handler before a save sees to that (handlers.keep_override_properties), but Blender writes an autosave
+    without running it: a setup sees to it as well, before its undo step, which is what an autosave writes'''
+    library.keep_override_groups(bpy.data.objects, ('animtoolbox',), ('btc',))
+
 def other_rigs_bones(context):
     '''The other armatures with selected bones, by name, with the names of those bones'''
     obj = context.object
@@ -84,6 +90,7 @@ class SetupOperator:
                 session.clear()
                 if result == {'FINISHED'}:
                     self.setup_other_rigs(context, getattr(self, 'other_rigs', None) or [])
+                    keep_on_overrides()
             anim_tools.unreached.report(self, ("its baked pose", "their baked pose"))
             return result
         finally:

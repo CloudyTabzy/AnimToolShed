@@ -156,7 +156,8 @@ Version 0.2.0, December 2026:
 - Linked rigs
   - Every tool works on a library override like on a local rig.
   - A Temp Ctrls setup on a library override is kept when the file is saved
-    and opened again, also when the rig file was made without the add-on.
+    and opened again, also when the rig file was made without the add-on,
+    and in an autosave that Blender writes before the file was ever saved.
     Before, the bake back left the constraints and the controllers behind.
   - A rig that is only linked, and an action that is linked, are left alone:
     the buttons are greyed out and their tooltip says why. Blender does not

@@ -36,7 +36,7 @@ from .shapes import tempctrl_shape_type
 from .fcurves import bake_layers_default, create_anim_data_action
 from .bake import smartbake_to_ctrls
 from .removal import clean_bone_before_setup
-from .setup import SetupOperator, empty_root_prop, get_org_action, poll_pose_bones
+from .setup import SetupOperator, empty_root_prop, get_org_action, keep_on_overrides, poll_pose_bones
 from .world_space import WorldSpaceProperties
 
 class AddEmptyCtrls(bpy.types.Operator):
@@ -60,7 +60,9 @@ class AddEmptyCtrls(bpy.types.Operator):
         #The session of the setups is only used on the way here. Left filled, it counted as a setup being built:
         #a setup run without its dialog then went straight to the bake with these controllers
         try:
-            return self.add_ctrls(context)
+            result = self.add_ctrls(context)
+            keep_on_overrides()
+            return result
         finally:
             session.clear()
 
@@ -407,5 +409,6 @@ class AddEmpties(bpy.types.Operator):
             return {'CANCELLED'}
                 
         add_control_empties(self, context, selected)
+        keep_on_overrides()
         
         return {'FINISHED'}
