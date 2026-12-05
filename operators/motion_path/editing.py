@@ -40,7 +40,7 @@ from .velocity import calculate_velocities
 from .notifications import check_notification, get_notification_text, remove_notification
 from .handles import (
     align_handles, get_distance, get_handles, get_rotation_difference, get_side_auto,
-    handles_frame_remove, handles_selection_clear, key_change, keys_blocked, mp_update_keyframes,
+    handles_frame_remove, handles_selection_clear, key_change, keys_blocked, mp_update_keyframes, still_space,
 )
 from .points import add_distance_to_cyclic, add_distance_to_points, update_mp_points
 
@@ -456,9 +456,11 @@ def apply_keyframe_movement(self, context, event, key, coord_3d):
         # get the distance from the initial coords
 
         frames_local_distance = dict()
+        #the parents and the object, when they are the same on every frame
+        space = still_space(self, context, obj, posebone) if self.channels == 'HEADS' else None
         for frame in frames_distance.keys():
             if self.channels == 'HEADS':
-                local_distance = get_distance(key, self, context, posebone, obj_bonename, frame)
+                local_distance = get_distance(key, self, context, posebone, obj_bonename, frame, space)
             else:
                 local_distance = get_rotation_difference(key, self, context, posebone, obj_bonename, frame)
 

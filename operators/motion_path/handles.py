@@ -25,7 +25,7 @@ from ...core import animdata
 from ...core import library
 import math
 import numpy as np
-from mathutils import Vector
+from mathutils import Matrix, Vector
 from .channels import add_frame_offset, get_fcu_path
 from .coords import camera_to_world, coords_2d_update, coords_cursor_offset, in_camera_space, world_to_camera
 
@@ -71,10 +71,11 @@ def set_scene_time(scene, time):
         frame = math.floor(time)
         scene.frame_set(int(frame), subframe = time - frame)
 
-def get_distance(key, self, context, bone, obj_bonename, frame):
+def get_distance(key, self, context, bone, obj_bonename, frame, space = None):
     '''get the distance between the initial coordinates and the current one and convert to local matrix distance.
-    The parents and the object are taken on the frame of the key or the handle that moved'''
-    
+    The parents and the object are taken on the frame of the key or the handle that moved, or from space when they
+    are the same on every frame (still_space)'''
+
     initial_coord = self.initial_coord
     if key == 'keyframe':
         loc_coord = Vector(self.bones_keyframes_coords[obj_bonename][frame])
@@ -101,13 +102,14 @@ def get_distance(key, self, context, bone, obj_bonename, frame):
             return False
         handle_frame = self.bones_handles_frames[obj_bonename][frame][0]
         
-    set_scene_time(context.scene, frame if handle_frame is None else handle_frame)
+    if space is None:
+        set_scene_time(context.scene, frame if handle_frame is None else handle_frame)
     if in_camera_space(self, context):
         #a path in camera space draws what the camera of each frame sees: the bone goes where the camera of this
         #frame sees the point that was dropped
         loc_coord = camera_to_world(self, context, obj_bonename, loc_coord)
         initial_coord = camera_to_world(self, context, obj_bonename, initial_coord)
-    inverse = location_space(self, bone.id_data, bone).inverted_safe()
+    inverse = (location_space(self, bone.id_data, bone) if space is None else space).inverted_safe()
 
     # Converting the distance loc_coord - self.initial_coord to local space distance
     distance = (inverse @ loc_coord) - (inverse @ initial_coord)
@@ -525,10 +527,100 @@ def location_space(self, obj, bone):
     world = obj.matrix_world @ bone.matrix if self.posemode else bone.matrix_world
     return world @ bone.matrix_basis.inverted_safe()
 
+OBJECT_TRANSFORMS = {'location', 'rotation_euler', 'rotation_quaternion', 'rotation_axis_angle', 'scale',
+                     'delta_location', 'delta_rotation_euler', 'delta_rotation_quaternion', 'delta_scale'}
+
+def animated_paths(owner):
+    '''The data paths of owner that one of its actions, in any strip, or a driver changes'''
+    anim_data = getattr(owner, 'animation_data', None)
+    if anim_data is None:
+        return set()
+    actions = {anim_data.action} | {strip.action for strip in animdata.nla_strips(owner)}
+    paths = {fcu.data_path for action in actions if action is not None for fcu in animdata.fcurves_of(owner, action)}
+    paths.update(fcu.data_path for fcu in anim_data.drivers)
+    return paths
+
+def driven_paths(owner):
+    anim_data = getattr(owner, 'animation_data', None)
+    return {fcu.data_path for fcu in anim_data.drivers} if anim_data is not None else set()
+
+def object_still(obj):
+    '''True when the world matrix of obj and of its parents is the same on every frame'''
+    while obj is not None:
+        if obj.constraints or obj.rigid_body is not None or OBJECT_TRANSFORMS & animated_paths(obj):
+            return False
+        if obj.parent is not None and obj.parent_type != 'OBJECT':
+            return False
+        obj = obj.parent
+    return True
+
+def still_space(self, context, obj, bone):
+    '''The space the location of the bone or the object is in (location_space), when it is the same on every
+    frame; None when it may not be. Then the parents and the object are not animated, driven or constrained, in no
+    strip either, no IK moves them, and the bone takes its parents' transforms the plain way. Placing a handle or
+    dropping a key needs the scene evaluated on its frame otherwise, which is what a release spends its time on in a
+    heavy scene. Not in camera space, where the camera can move'''
+    if in_camera_space(self, context):
+        return None
+    if not self.posemode:
+        #the matrix_basis of an object holds its deltas too: the space is its parent's
+        if obj.constraints or obj.rigid_body is not None or (obj.parent is not None and obj.parent_type != 'OBJECT'):
+            return None
+        if not object_still(obj.parent):
+            return None
+        return obj.parent.matrix_world @ obj.matrix_parent_inverse if obj.parent is not None else Matrix.Identity(4)
+    rest = bone.bone
+    if rest.use_connect or not rest.use_local_location:
+        return None
+    if bone.parent is not None and (not rest.use_inherit_rotation or rest.inherit_scale != 'FULL'):
+        return None
+    if not object_still(obj) or animated_paths(obj.data):
+        return None
+    chain = [bone] + list(bone.parent_recursive)
+    if any(pose_bone.constraints for pose_bone in chain):
+        return None
+    parents = tuple(pose_bone.path_from_id() for pose_bone in chain[1:])
+    if parents and any(path.startswith(parents) for path in animated_paths(obj)):
+        return None
+    own = bone.path_from_id()
+    if any(path.startswith(own) for path in driven_paths(obj)):
+        return None
+    #an IK or spline IK constraint moves the bones of its chain, also when it sits on another bone
+    names = {pose_bone.name for pose_bone in chain}
+    for pose_bone in obj.pose.bones:
+        for constraint in pose_bone.constraints:
+            if constraint.type not in {'IK', 'SPLINE_IK'}:
+                continue
+            moved = [pose_bone] + list(pose_bone.parent_recursive)
+            if constraint.chain_count:
+                moved = moved[:constraint.chain_count + 1]
+            if names.intersection(moved_bone.name for moved_bone in moved):
+                return None
+    parent = bone.parent
+    if parent is None:
+        return obj.matrix_world @ rest.matrix_local
+    return obj.matrix_world @ parent.matrix @ parent.bone.matrix_local.inverted_safe() @ rest.matrix_local
+
+def location_values(self, bone, values):
+    '''The location a handle's values give, a channel without an F-curve from the pose. An object's delta location
+    moves it as well (its matrix_basis holds the deltas, location_space does not)'''
+    location = Vector([bone.location[i] if value is None else value for i, value in enumerate(values)])
+    if not self.posemode:
+        location += Vector(bone.delta_location)
+    return location
+
 def handle_coords(self, obj, bone, values):
     '''The world position of a handle from its values, on the frame the scene stands on'''
-    values = [bone.matrix_basis.translation[i] if value is None else value for i, value in enumerate(values)]
-    return location_space(self, obj, bone) @ Vector(values)
+    return location_space(self, obj, bone) @ location_values(self, bone, values)
+
+def handle_coords_on(self, context, obj, bone, values, time, space):
+    '''The world position of a handle from its values, with the parents and the object on the frame of the handle:
+    from space when it is the same on every frame. A channel without an F-curve takes the pose on that frame, which is
+    the current one unless the NLA plays it'''
+    if space is None or (None in values and not animdata.keys_are_values(obj)):
+        set_scene_time(context.scene, time)
+        return handle_coords(self, obj, bone, values)
+    return space @ location_values(self, bone, values)
 
 def path_point_at(self, obj_bonename, frame):
     '''The place on the path at a frame between two of its points. The handles of the first and the last key
@@ -562,6 +654,7 @@ def get_handles(self, context, only_missing = False):
         bone = obj.pose.bones[obj_bonename[1]] if self.posemode else obj
         path, array_len = get_fcu_path(context, self.posemode, obj, obj_bonename[1])
         fcurves = animdata.assigned_fcurves(obj)
+        space = still_space(self, context, obj, bone) if self.channels == 'HEADS' else None
 
         #get all the keyframes and handles in a dictionary with rounded frames as the keys
         frame_keys, key_fcurves = get_frame_keys(obj, fcurves, path, array_len, frames)
@@ -584,8 +677,7 @@ def get_handles(self, context, only_missing = False):
 
             if self.channels == 'HEADS':
                 #the parents and the object on the frame of the handle
-                scene.frame_set(int(handles_right_frame), subframe = handles_right_frame % 1)
-                handle_right_coords = handle_coords(self, obj, bone, handle_right_values)
+                handle_right_coords = handle_coords_on(self, context, obj, bone, handle_right_values, handles_right_frame, space)
                 if in_camera_space(self, context):
                     handle_right_coords = world_to_camera(self, context, obj_bonename, handle_right_coords)
             else:
@@ -595,8 +687,7 @@ def get_handles(self, context, only_missing = False):
 
             if self.channels == 'HEADS':
                 #Getting the coordinates for the Left handles
-                scene.frame_set(int(handles_left_frame), subframe = handles_left_frame % 1)
-                handle_left_coords = handle_coords(self, obj, bone, handle_left_values)
+                handle_left_coords = handle_coords_on(self, context, obj, bone, handle_left_values, handles_left_frame, space)
                 if in_camera_space(self, context):
                     handle_left_coords = world_to_camera(self, context, obj_bonename, handle_left_coords)
             else:
