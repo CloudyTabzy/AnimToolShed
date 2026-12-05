@@ -98,7 +98,7 @@ for each feature (`temp_ctrls/state.py`, `anim_tools/relative_cursor.py`,
 
 Version 0.2.0, December 2026:
 
-- Blender 5.0 is the minimum version; tested on 5.0.1, 5.1.2 and 5.2.2. The
+- Blender 5.0 is the minimum version; tested on 5.0.0, 5.0.1, 5.1.2 and 5.2.2. The
   tools broken by the changes in Blender 5.0 (actions with slots, bone
   selection moved to pose bones, markers without custom properties) work
   again.
