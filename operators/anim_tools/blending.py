@@ -86,12 +86,12 @@ def get_matrix_other(self, context):
     try:
         for frame_items, matrices in ((prev_frame_items, self.items_matrix_prev), (next_frame_items, self.items_matrix_next)):
             for frame, keys in frame_items.items():
-                scene.frame_set(int(frame), subframe = frame % 1)
+                animdata.set_scene_frame(scene, frame)
                 for key in keys:
                     matrices[key] = item_matrix(lookup.find_item(key))
     finally:
         #going back to the original current frame
-        scene.frame_set(int(self.frame), subframe = self.frame % 1)
+        animdata.set_scene_frame(scene, self.frame)
 
 class InbetweenWorldMatrix(bpy.types.Operator):
     """Modal operator used while inbetween world matrix is running before release"""

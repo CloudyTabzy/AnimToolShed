@@ -225,6 +225,8 @@ Version 0.2.0, December 2026:
   - When constraints keep a bone or an object from the pasted pose, a warning
     names it and says how far off it stayed. Temp Ctrls warn the same way when
     a bone could not follow its controller during the bake back.
+- The inbetween world matrix slider blends toward the right pose when a key
+  plays between two frames before frame 0 (it took -10.5 for -9.5).
 - Inbetween sliders no longer write keys that are not numbers. The world
   space inbetween works on a frame before the first key or after the last,
   and with an object without animation selected; it raised an error there,
