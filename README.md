@@ -222,6 +222,8 @@ Version 0.2.0, December 2026:
     dropped.
   - Cursor Offset draws the path from the 3D cursor also on a rig that is
     moved, turned or scaled; it was off by the rig's own transform.
+  - A key or handle dragged on the path moves by how far the mouse travels;
+    grabbed away from its centre it no longer jumps to the mouse first.
   - Where a handle lies on its key on the screen (a view along the handle)
     the mouse takes the key, and of several points in reach the nearest.
   - In a view split in four every region can be edited, not only one, and

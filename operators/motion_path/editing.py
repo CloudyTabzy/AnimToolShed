@@ -115,6 +115,7 @@ def move_rotate_scale_keyframes(self, event):
     initialize_prop_edit_coord2d(self, bpy.context, obj_bonename)
 
     self.initial_coord = Vector(coord_3d)
+    self.grab_offset = grab_offset(self, coord_3d)
     self.prev_event_value = None
 
 def initialize_g_r_s(self, transform):
@@ -153,6 +154,12 @@ def zoom_keyframes(self, context, event):
     self.region_data.view_perspective = 'PERSP'
     return True
 
+def grab_offset(self, coord_3d):
+    '''Where the grabbed point is from the mouse, at the point's depth. A drag moves the points by how far the mouse
+    travels: pressed away from the point, in reach of it, the point does not jump to the mouse'''
+    under_mouse = bpy_extras.view3d_utils.region_2d_to_location_3d(self.region, self.region_data, (self.mouse_x, self.mouse_y), coord_3d)
+    return Vector(coord_3d) - Vector(under_mouse)
+
 def left_mouse_press(self, context):
     '''behavior when pressing on the left mouse either to select or initialize moving the point'''
     
@@ -170,6 +177,7 @@ def left_mouse_press(self, context):
 
     # Initial coords when the mouse was clicking
     self.initial_coord = Vector(coord_3d)
+    self.grab_offset = grab_offset(self, coord_3d)
     #Checking if shift was pressed for multiple selections
     if self.shift:
         #ADD or remove selection using shift
@@ -483,6 +491,7 @@ def apply_keyframe_movement(self, context, event, key, coord_3d):
     self.coords2d_bones_frames = None
     coords_2d_update(self, context)
     self.initial_coord = None
+    self.grab_offset = Vector()
     self.initial_keyframe_coords = dict()
     self.prev_event_value = event.value
     self.press = False
@@ -678,8 +687,10 @@ def add_distance_on_mouse_change(self, context, event):
     #add the distance to all the selected keyframes or the selected handles
     obj_bonename, key, frame, selection, coord_3d = unpack_hover_frame(self)
 
-    #get the new coordinates and distance from the selected moving keyframe
+    #get the new coordinates and distance from the selected moving keyframe: the mouse, and where the grabbed point
+    #was from it when it was pressed
     loc_coord = Vector(bpy_extras.view3d_utils.region_2d_to_location_3d(self.region, self.region_data, (self.mouse_x, self.mouse_y), coord_3d))
+    loc_coord += self.grab_offset
     
     if not self.press:
         locations = get_keyframe_locations(self, self.initial_keyframe_coords)
@@ -845,6 +856,7 @@ def cancel_update(self):
     self.rotate = False
     self.filter_axis = ''
     self.initial_coord = None
+    self.grab_offset = Vector()
     self.initial_keyframe_coords = None
     self.update = True
 
