@@ -57,6 +57,14 @@ class AddEmptyCtrls(bpy.types.Operator):
         ctrl.color.palette = color
         
     def execute(self, context):
+        #The session of the setups is only used on the way here. Left filled, it counted as a setup being built:
+        #a setup run without its dialog then went straight to the bake with these controllers
+        try:
+            return self.add_ctrls(context)
+        finally:
+            session.clear()
+
+    def add_ctrls(self, context):
 
         obj = context.object
         scene = context.scene
