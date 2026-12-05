@@ -210,6 +210,8 @@ class ANIMTOOLBOX_PT_Tools(ANIMTOOLBOX_PT_Panel, bpy.types.Panel):
         row = layout.row()
         row.operator('anim.share_keyframes', text = 'Share Keyframes', icon_value = custom_icons["sharekeys"].icon_id)
         row = layout.row()
+        row.operator('anim.smart_bake_to_keys', text = 'Smart Bake to Keys', icon_value = custom_icons["oven"].icon_id)
+        row = layout.row()
         row.operator("anim.relative_cursor", text ='Relative Cursor Pivot', icon_value = custom_icons["relative_cursor"].icon_id, depress = ui.relative_cursor)         
         row = layout.row()
         row.operator("anim.markers_retimer", icon_value = custom_icons["retime"].icon_id, text ='Markers Retimer', depress = ui.markers_retimer)

@@ -257,6 +257,19 @@ def _tweak_strip(owner, start, rate):
     return None
 
 
+def tweaked_range(owner):
+    """The first and the last scene frame of the strip that is edited in tweak mode, or None outside tweak
+    mode. A key outside it is not played, and on a reversed strip it moves the action's frame range, by which
+    Blender places the action in time."""
+    anim_data = getattr(owner, "animation_data", None)
+    if anim_data is None or not anim_data.use_tweak_mode or anim_data.action is None:
+        return None
+    start = anim_data.nla_tweak_strip_time_to_scene(0.0)
+    rate = anim_data.nla_tweak_strip_time_to_scene(1.0) - start
+    strip = _tweak_strip(owner, start, rate)
+    return None if strip is None else (strip.frame_start, strip.frame_end)
+
+
 def time_map(owner, action):
     """How ``owner`` plays the keys of ``action`` in time, as a TimeMap.
 

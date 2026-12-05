@@ -255,11 +255,13 @@ def smartbake_to_ik(context, posebones, chain, sb, margin = 0.0):
     add_interpolations(smartfcus, margin)
     scene.frame_set(frame_current)
 
-def get_ctrl_matrix(bone, fcu, smartfcurve, chain, bones_matrices, bones_goals = None):
+def get_ctrl_matrix(bone, fcu, smartfcurve, chain, bones_matrices, bones_goals = None, frame = None):
     '''Set the matrix of a bone when writing keyframes to the bake.
 
     bones_goals receives the matrix the bone should end up with, bones_matrices the matrix
-    that is handed to it: they differ for a bone with Child Of constraints.'''
+    that is handed to it: they differ for a bone with Child Of constraints. A smartfcurve with
+    recorded matrices ({bone name: {scene frame: pose matrix}}, Smart Bake to Keys) gives the
+    bone the one of the frame instead of the pose it is evaluated in.'''
     
     org_obj_mat = smartfcurve.org_obj.matrix_world
     #once for each bone or empty on a frame, not once for each of its F-curves
@@ -273,7 +275,10 @@ def get_ctrl_matrix(bone, fcu, smartfcurve, chain, bones_matrices, bones_goals =
             bones_matrices.update({bone : matrix.copy()})
             return True
         
-    if hasattr(smartfcurve, 'distance'):
+    recorded = getattr(smartfcurve, 'recorded', None)
+    if recorded is not None and frame is not None:
+        matrix = recorded[bone.name][frame]
+    elif hasattr(smartfcurve, 'distance'):
         #If it is using track constraint then get the distance, This is currently being used always with worldspace controls
         matrix = org_obj_mat @ smartfcurve.posebone.matrix @ smartfcurve.distance # 
     else:
@@ -420,7 +425,7 @@ def write_keyframes(scene, smartframes, smartfcus, chain, bake_ctrls, posebones)
         for p_bone in baked_parents_of(bone):
             if p_bone in bones_matrices.keys():
                 continue
-            get_ctrl_matrix(p_bone, smartfcurve.fcu, smartfcurve, chain, bones_matrices, bones_goals)
+            get_ctrl_matrix(p_bone, smartfcurve.fcu, smartfcurve, chain, bones_matrices, bones_goals, frame)
 
     def set_parents_matrices(pasted_bones, bones_matrices, bones_goals):
         #Get all the parent bones that are also included in this calculation. If they don't have a keyframe, 
@@ -469,7 +474,7 @@ def write_keyframes(scene, smartframes, smartfcus, chain, bake_ctrls, posebones)
             
             obj = bone.id_data
             #add the keyframes to all the fcurves in the end of the iteration
-            if get_ctrl_matrix(bone, fcu, smartfcurve, chain, bones_matrices, bones_goals):
+            if get_ctrl_matrix(bone, fcu, smartfcurve, chain, bones_matrices, bones_goals, frame):
 
                 #get matrix also for parent bones
                 get_parents_matrices(smartfcurve, bones_matrices, bones_goals)
@@ -989,3 +994,184 @@ def smartbake(context, org_action, posebones, ids):
     add_interpolations(smartfcus, scene.btc.smartbake_margin)
 
     scene.frame_set(frame_current)
+
+#the channels that Smart Bake to Keys bakes and reads keys from
+TRANSFORM_CHANNELS = ('location', 'rotation_euler', 'rotation_quaternion', 'rotation_axis_angle', 'scale')
+
+def constraint_targets(bone):
+    '''The bones and objects that the acting constraints of a bone follow, as (object, bone name or None): targets,
+    pole targets and the targets of an Armature constraint'''
+    targets = []
+    for con in bone.constraints:
+        if con.mute:
+            continue
+        for attribute, sub in (('target', 'subtarget'), ('pole_target', 'pole_subtarget')):
+            obj = getattr(con, attribute, None)
+            if isinstance(obj, bpy.types.Object):
+                targets.append((obj, getattr(con, sub, '') or None))
+        for target in getattr(con, 'targets', ()):
+            obj = getattr(target, 'target', None)
+            if isinstance(obj, bpy.types.Object):
+                targets.append((obj, getattr(target, 'subtarget', '') or None))
+    return targets
+
+def transform_key_frames(obj, bone_name = None):
+    '''The scene frames on which the animation of a bone of obj, or of obj itself, has its keys: the keys on its
+    transform channels in the action and in every strip it plays (whatever All Layers says: what is played is
+    what is baked), every frame on which a strip fades in or out, and the frame before each new cycle of a strip
+    that repeats'''
+    if obj.animation_data is None:
+        return set()
+    if bone_name is not None and obj.pose is not None and bone_name in obj.pose.bones:
+        prefix = obj.pose.bones[bone_name].path_from_id() + '.'
+    elif bone_name is None:
+        prefix = ''
+    else:
+        return set()
+    actions = {obj.animation_data.action} - {None}
+    actions.update(strip.action for strip in animdata.nla_strips(obj, playing = True) if strip.action is not None)
+    frames = set()
+    for action in actions:
+        keyed = False
+        for fcu in animdata.fcurves_of(obj, action):
+            path = fcu.data_path
+            if path.startswith(prefix) and path[len(prefix):] in TRANSFORM_CHANNELS:
+                frames.update(key_frames(fcu, obj))
+                keyed = True
+        if keyed:
+            frames.update(round(start - 1, 2) for start in animdata.time_map(obj, action).cycle_starts())
+    if frames:
+        frames.update(animdata.fading_frames(obj))
+    return frames
+
+def keys_frames_of(context, bones, keys_from):
+    '''The scene frames each bone gets keys on: {bone name: sorted frames}. 'ALL': the key frames of every selected
+    bone and of what their constraints follow, the same for every bone so that the rig stays keyed together. 'OWN':
+    the bone's own key frames; a bone with fewer than two takes those of the others. Without two key frames
+    anywhere, the first and the last frame of the scene (or the preview range)'''
+    rig = bones[0].id_data
+    own = {bone.name : transform_key_frames(rig, bone.name) for bone in bones}
+    shared = set().union(*own.values())
+    for bone in bones:
+        for obj, bone_name in constraint_targets(bone):
+            shared |= transform_key_frames(obj, bone_name)
+    if len(shared) < 2:
+        scene = context.scene
+        start, end = (scene.frame_preview_start, scene.frame_preview_end) if scene.use_preview_range else (scene.frame_start, scene.frame_end)
+        shared |= {float(start), float(end)}
+    frames_of = {bone.name : sorted(own[bone.name] if keys_from == 'OWN' and len(own[bone.name]) >= 2 else shared) for bone in bones}
+    #in tweak mode only where the edited strip plays: a key outside it is not played, and on a reversed strip it
+    #moved the action's frame range and with it every key, the parents' too. Where the frames reach past the strip,
+    #its first or last frame becomes a key
+    played = animdata.tweaked_range(rig)
+    if played is not None:
+        first, last = played
+        for name, frames in frames_of.items():
+            inside = [frame for frame in frames if first <= frame <= last]
+            if frames and frames[0] < first:
+                inside.insert(0, float(first))
+            if frames and frames[-1] > last:
+                inside.append(float(last))
+            frames_of[name] = sorted(set(inside))
+        #a strip that repeats its action: only the cycle stored in the action, the others repeat it. A key on a
+        #later cycle lands outside the action and changes the length of every cycle, for every bone
+        time = animdata.time_map(rig, rig.animation_data.action)
+        if time.repeats is not None:
+            for name, frames in frames_of.items():
+                frames_of[name] = [frame for frame in frames if time.plays_key_on(frame)]
+    return frames_of
+
+def smartbake_to_keys(context, bones, keys_from = 'ALL', margin = 0.001, constraints = 'MUTE'):
+    '''Smart Bake to Keys: bake what moves the pose bones (their constraints, drivers, the NLA) into keys of their
+    own, on the key frames of the animation (keys_frames_of), every frame between them baked and fitted as by
+    Smart Bake, with keys added where the curves miss the motion by more than the margin. The bones of one rig.
+
+    The pose of every bone is recorded on every frame first, while what moves it still acts. Then its constraints
+    and the drivers of its transform channels are muted (or removed), and the recorded poses are written as keys by
+    the bake loop, parents first. Returns the frames each bone got keys on'''
+    scene = context.scene
+    frame_current = scene.frame_current
+    rig = bones[0].id_data
+    if rig.animation_data is None:
+        rig.animation_data_create()
+    action = rig.animation_data.action
+    if action is None:
+        action = bpy.data.actions.new(rig.name)
+        rig.animation_data.action = action
+        animdata.ensure_slot(rig, action)
+
+    frames_of = keys_frames_of(context, bones, keys_from)
+
+    #the curves of the transform channels: those of the action and of the layers, and the missing ones in the action
+    smartfcus = dict()
+    in_action = set()
+    for bone in bones:
+        path = bone.path_from_id() + '.'
+        actions = {action}
+        get_bone_layers_actions(bone, actions)
+        for layer in actions:
+            for fcu in animdata.fcurves_of(rig, layer):
+                if not fcu.data_path.startswith(path) or fcu.data_path[len(path):] not in TRANSFORM_CHANNELS:
+                    continue
+                if anim_tools.filter_properties(scene.animtoolbox, fcu):
+                    continue
+                smartfcurve = get_smartfcurve(fcu, smartfcus, bone, fcu.data_path, fcu.array_index, True)
+                if smartfcurve is None:
+                    continue
+                key = (fcu.data_path, fcu.array_index)
+                if layer == action:
+                    smartfcurve.fcu = fcu
+                    in_action.add(key)
+                elif key not in in_action:
+                    #a curve of a layer: the keys go to the same channel in the action
+                    container = animdata.channelbag_of(rig, action, ensure = True)
+                    smartfcurve.fcu = smartbake_add_fcurve(container, fcu.data_path, fcu.array_index, fcu.group.name if fcu.group else bone.name)
+                    in_action.add(key)
+        add_missing_fcurves(action, bone, smartfcus)
+    #a channel that the bake cannot fit (an axis-angle rotation) has no curve: the operator leaves such bones out
+    smartfcus = {key : smartfcurve for key, smartfcurve in smartfcus.items() if smartfcurve is not None}
+
+    #every curve gets keys on its bone's frames, and every frame between them is baked
+    for smartfcurve in smartfcus.values():
+        smartfcurve.frames = list(frames_of[smartfcurve.posebone.name])
+        smartfcurve.all_frames = []
+        smartfcurve.add_interpolations()
+        smartfcurve.add_inbetweens()
+    frames = sorted(set().union(*(smartfcurve.all_frames for smartfcurve in smartfcus.values())))
+
+    #the poses, while the constraints and drivers still act
+    recorded = {bone.name : dict() for bone in bones}
+    with selection.paused():
+        for frame in frames:
+            set_scene_frame(scene, frame)
+            for bone in bones:
+                recorded[bone.name][frame] = bone.matrix.copy()
+
+    #what moved the bones stops acting: their constraints, and the drivers of their transform channels
+    names = {bone.name for bone in bones}
+    for bone in bones:
+        if constraints == 'REMOVE':
+            while len(bone.constraints):
+                bone.constraints.remove(bone.constraints[0])
+        else:
+            for con in bone.constraints:
+                con.mute = True
+    if rig.animation_data is not None:
+        driven = [(fcu.data_path, fcu.array_index) for fcu in rig.animation_data.drivers
+                  if fcu.data_path.rpartition('.')[2] in TRANSFORM_CHANNELS
+                  and any(fcu.data_path.startswith(rig.pose.bones[name].path_from_id() + '.') for name in names)]
+        for data_path, index in driven:
+            fcu = rig.animation_data.drivers.find(data_path, index = index)
+            if fcu is None:
+                continue
+            if constraints == 'REMOVE':
+                rig.animation_data.drivers.remove(fcu)
+            else:
+                fcu.mute = True
+
+    for smartfcurve in smartfcus.values():
+        smartfcurve.recorded = recorded
+    smartbake_write_keyframes(scene, frames, smartfcus, posebones = bones)
+    add_interpolations(smartfcus, margin)
+    scene.frame_set(frame_current)
+    return frames_of

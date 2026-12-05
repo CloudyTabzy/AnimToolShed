@@ -1,7 +1,7 @@
 # AnimToolShed
 
 A set of animation tools for Blender: temporary control rigs (world space, FK,
-IK), interactive keyframe offset, copy/paste of world and relative matrices,
+IK), Smart Bake to Keys, interactive keyframe offset, copy/paste of world and relative matrices,
 inbetween and mirror blending, share keyframes, relative cursor pivot, markers
 retimer, rotation mode conversion, isolate pose mode, editable motion paths,
 and the optional Multikey and Rigger Toolbox extras. AnimToolShed is an
@@ -77,7 +77,8 @@ animtoolshed/
         selection.py           selection order
         idprops.py             reading values back from custom properties
     operators/             the tools, one module or package for each feature area
-        temp_ctrls/            Temp Ctrls: FK, IK, world space, empties, baking
+        temp_ctrls/            Temp Ctrls: FK, IK, world space, empties, baking,
+                               Smart Bake to Keys
         anim_tools/            keyframe offset, copy/paste matrix, inbetweens,
                                markers, share keyframes, relative cursor,
                                rotation conversion
@@ -110,6 +111,19 @@ Version 0.2.0, December 2026:
   selection moved to pose bones, markers without custom properties) work
   again.
 - The add-on can be installed as an extension.
+- Smart Bake to Keys (new, in Anim Tools and the main menu): bakes what moves
+  the selected bones (constraints, IK, drivers, the NLA) into keys of their
+  own, on the key frames of the animation instead of every frame. Every frame
+  between the keys is baked and fitted, and keys of type Generated are added
+  only where the curves miss the motion by more than the Error Margin
+  (default 0.001). Options: keys on the shared key frames of all the selected
+  bones and of what their constraints follow (so the rig stays keyed
+  together) or on each bone's own; mute (the default) or remove the
+  constraints and the drivers that were baked. The parents an IK moves are
+  baked with it. In tweak mode it keys the edited strip only where that strip
+  plays, and on a repeating strip only the cycle stored in the action. Bones
+  of a Temp Ctrls setup are left out (bake them back with Bake Temp Ctrls), as
+  are bones with an axis-angle rotation (convert their rotation mode first).
 - Temp Ctrls
   - The four setups run from a script and from "Adjust Last Operation".
     Cancelling a setup dialog removes what it had started to build.

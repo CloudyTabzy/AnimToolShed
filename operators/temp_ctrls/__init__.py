@@ -28,6 +28,7 @@ from .shapes import (
 from .selections import BtcSelections
 from .fcurves import filter_transform, update_bake_range, update_range_type
 from .removal import BakeTempCtrls, Cleanup
+from .smart_keys import SmartBakeToKeys
 from .chains import LinkTempChains, UnlinkChains
 from .setup import child_prop, root_prop, root_update
 from .fk import TempFK
@@ -44,7 +45,7 @@ __all__ = (
 )
 
 classes = (WorldSpaceCtrls, AddEmptyCtrls, TempFK, TempIK, BakeToEmpties, AddEmpties, LinkTempChains, UnlinkChains,
-           BtcSelections, Cleanup, BakeTempCtrls)
+           BtcSelections, Cleanup, BakeTempCtrls, SmartBakeToKeys)
 
 def register():
     from bpy.utils import register_class

@@ -154,7 +154,8 @@ def get_constrained_bones(smartfcus):
     for smartfcurve in smartfcus.values():
         bone = smartfcurve.posebone
         for con in bone.constraints:
-            if con.type == 'CHILD_OF':
+            #a muted constraint does not act (Smart Bake to Keys mutes what it baked)
+            if con.mute or con.type == 'CHILD_OF':
                 continue
             if not hasattr(con, 'target'):
                 continue
