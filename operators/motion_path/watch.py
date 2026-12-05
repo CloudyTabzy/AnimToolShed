@@ -36,19 +36,23 @@ from .points import get_mp_points, update_mp_points
 def mp_set_interpolation(self, context, event):
     
     if flags.interpolation:
-        frames = update_mp_handle_types(self, context, flags.interpolation)
-        
-        #remove handles that are not bezier anymore
-        if flags.interpolation != 'BEZIER':
-            for obj_bonename in self.mp_bone_names:
-                for frame in frames:
-                    handles_frame_remove(self, obj_bonename, frame)
-            
-        update_mp_points(self, context, frames)
-        calculate_velocities(self, context)
-        update_keyframe_coords(self)
-        #get current bones keys to avoid recalculation of path points
-        self.current_bones_keys = get_current_bones_keys(self, context)
+        #with no key selected the choice applies to nothing
+        frames = update_mp_handle_types(self, context, flags.interpolation) or []
+        if frames:
+            #remove handles that are not bezier anymore
+            if flags.interpolation != 'BEZIER':
+                for obj_bonename in self.mp_bone_names:
+                    for frame in frames:
+                        handles_frame_remove(self, obj_bonename, frame)
+
+            update_mp_points(self, context, frames)
+            calculate_velocities(self, context)
+            update_keyframe_coords(self)
+            #a key that is bezier again gets its handles back
+            if flags.interpolation == 'BEZIER':
+                get_handles(self, context, only_missing = True)
+            #get current bones keys to avoid recalculation of path points
+            self.current_bones_keys = get_current_bones_keys(self, context)
         flags.interpolation = None
         self.update = True
         

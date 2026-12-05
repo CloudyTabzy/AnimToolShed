@@ -211,6 +211,8 @@ Version 0.2.0, December 2026:
   - A key that a scaled strip plays between two frames has handles and takes
     a new handle type; a handle type chosen with no key selected is no longer
     applied to the next key; Shift pressed outside the view counts.
+  - Choosing an interpolation with no key selected no longer stops the
+    motion path, and a key set back to Bezier shows its handles again.
   - The left handle of a key whose handle reaches before frame 0 is placed
     with the parents of its own time, not those of the frame after it, and
     the handles of an object with a delta location are drawn on its path.
