@@ -21,6 +21,7 @@
 
 import bpy
 import random
+from ...core import library
 from .state import session
 
 def register_ctrl(controller, controlled):
@@ -34,6 +35,40 @@ def register_ctrl(controller, controlled):
     ctrl_item = ctrl_items.add()
     ctrl_item.controller = controller
     ctrl_item.controlled = controlled
+
+def repair_override_setups(scene):
+    '''Give back what a setup stored on a library override when the file lost it: saved while the add-on was
+    switched off, Blender keeps the add-on's groups on an override only as something it cannot read back. What stays
+    is local to the file: the scene's list of controllers and the constraints the setup put on the bones, which
+    target a controller whose bones (or which empty) hold the setup id. A bone with no setup id that follows a
+    registered controller takes the id from there, and the rig its controller'''
+    for item in scene.btc.ctrl_items:
+        controller, controlled = item.controller, item.controlled
+        if controller is None or controlled is None or controlled.type != 'ARMATURE' or controlled.override_library is None:
+            continue
+        if not library.can_change(controlled):
+            continue
+        if controller.type == 'ARMATURE' and controlled.animtoolbox.controller is None:
+            controlled.animtoolbox.controller = controller
+        for bone in controlled.pose.bones:
+            if bone.btc.setup_id:
+                continue
+            for constraint in bone.constraints:
+                target = getattr(constraint, 'target', None)
+                if target is None:
+                    continue
+                if controller.type == 'ARMATURE' and target == controller:
+                    source = controller.pose.bones.get(constraint.subtarget)
+                    if source is None or not source.btc.setup_id:
+                        continue
+                    bone.btc.setup_id = source.btc.setup_id
+                    bone.btc.setup = source.btc.setup
+                    break
+                #an empty controller, or the child empty that follows it
+                if controller.type == 'EMPTY' and target in (controller, *controller.children) and target.animtoolbox.setup_id:
+                    bone.btc.setup_id = target.animtoolbox.setup_id
+                    bone.btc.setup = 'TRACK_TO_EMPTY' if constraint.type == 'DAMPED_TRACK' else 'EMPTY'
+                    break
 
 def find_empty_ctrl(context, posebone):
     #Get all the empty ctrls

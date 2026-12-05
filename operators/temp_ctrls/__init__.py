@@ -20,6 +20,7 @@
 """Temp Ctrls: temporary controllers that take over an animation and hand it back."""
 
 from .state import SetupSession, session
+from .registry import repair_override_setups
 from .shapes import (
     ctrl_shape_items, get_bone_color_sets, tempctrl_shape_type, tempctrl_shapesize,
     update_bone_color,
@@ -37,7 +38,7 @@ from .ik import TempIK, add_ik_prop, pole_offset, pole_prop
 # What the rest of the add-on uses from this package
 __all__ = (
     "SetupSession", "add_ik_prop", "child_prop", "ctrl_shape_items", "filter_transform",
-    "get_bone_color_sets", "pole_offset", "pole_prop", "root_prop", "root_update", "session",
+    "get_bone_color_sets", "pole_offset", "pole_prop", "repair_override_setups", "root_prop", "root_update", "session",
     "tempctrl_shape_type", "tempctrl_shapesize", "update_bake_range", "update_bone_color",
     "update_range_type",
 )

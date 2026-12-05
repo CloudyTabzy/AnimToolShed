@@ -26,6 +26,7 @@ from .core import library
 from .core import selection
 from .operators import display
 from .operators import motion_path
+from .operators import temp_ctrls
 
 @persistent
 def record_selection(scene, depsgraph):
@@ -82,6 +83,10 @@ def loadanimtoolbox_post(self, context):
     selection.reset(bpy.context)
     #the linked rigs were read again, without the property groups of the add-on
     keep_override_properties()
+    #a setup on an override whose ids the file lost (saved with the add-on switched off)
+    for scene in bpy.data.scenes:
+        if scene.library is None:
+            temp_ctrls.repair_override_setups(scene)
 
 def register():
     if loadanimtoolbox_pre not in bpy.app.handlers.load_pre:
