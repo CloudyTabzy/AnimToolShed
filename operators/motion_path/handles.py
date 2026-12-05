@@ -112,6 +112,10 @@ def get_distance(key, self, context, bone, obj_bonename, frame, space = None):
         #frame sees the point that was dropped
         loc_coord = camera_to_world(self, context, obj_bonename, loc_coord)
         initial_coord = camera_to_world(self, context, obj_bonename, initial_coord)
+    if handle_frame is not None and moves_head(bone):
+        #a constraint that moves the head: the change of the handle's values that moves its point by the drag
+        measured = measured_space(self, context, bone.id_data, bone, bone.location)
+        return measured.inverted_safe() @ (Vector(loc_coord) - Vector(initial_coord))
     inverse = (location_space(self, bone.id_data, bone) if space is None else space).inverted_safe()
 
     # Converting the distance loc_coord - self.initial_coord to local space distance
@@ -562,6 +566,30 @@ def moves_head(owner):
     pose is only close then'''
     return any(not constraint.mute and constraint.influence > 0.0 for constraint in owner.constraints) and not keeps_head(owner)
 
+def head_with_location(self, context, obj, bone, location):
+    '''Where the head of the bone, or the object, is on the frame the scene stands on with its location set to
+    location: evaluated, and the location put back. For a constraint that moves the head in a way no space follows'''
+    saved = bone.location.copy()
+    bone.location = location
+    context.view_layer.update()
+    head = obj.matrix_world @ bone.head if self.posemode else obj.matrix_world.translation.copy()
+    bone.location = saved
+    context.view_layer.update()
+    return head
+
+def measured_space(self, context, obj, bone, location, nudge = 0.01):
+    '''How the head moves for a change of the location, on the frame the scene stands on, measured with three small
+    nudges from location: exact for a constraint that follows the location in proportion (Copy Location at part
+    influence, a blended Child Of), close for a limit'''
+    location = Vector(location)
+    head = head_with_location(self, context, obj, bone, location)
+    columns = []
+    for i in range(3):
+        moved = location.copy()
+        moved[i] += nudge
+        columns.append((head_with_location(self, context, obj, bone, moved) - head) * (1.0 / nudge))
+    return Matrix([[columns[j][i] for j in range(3)] for i in range(3)])
+
 def dropped_point(self, context, obj_bonename, coord):
     '''The world point a key dropped on the drawn coordinate stands for, on the frame the scene stands on'''
     if in_camera_space(self, context):
@@ -719,6 +747,9 @@ def handle_coords_on(self, context, obj, bone, values, time, space):
     the current one unless the NLA plays it'''
     if space is None or (None in values and not animdata.keys_are_values(obj)):
         set_scene_time(context.scene, time)
+        if moves_head(bone):
+            #a constraint that moves the head: where it is with the handle's values, evaluated
+            return head_with_location(self, context, obj, bone, Vector([bone.location[i] if value is None else value for i, value in enumerate(values)]))
         return handle_coords(self, obj, bone, values)
     return space @ location_values(self, bone, values)
 
