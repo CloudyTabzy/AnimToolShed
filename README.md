@@ -214,6 +214,10 @@ Version 0.2.0, December 2026:
   - The left handle of a key whose handle reaches before frame 0 is placed
     with the parents of its own time, not those of the frame after it, and
     the handles of an object with a delta location are drawn on its path.
+  - On a bone or object with a constraint that turns or scales it (Copy
+    Rotation, Damped Track, Track To, Stretch To, a rotation or scale limit)
+    the handles are drawn on its path and a dragged key lands where it was
+    dropped.
   - Where a handle lies on its key on the screen (a view along the handle)
     the mouse takes the key, and of several points in reach the nearest.
   - In a view split in four every region can be edited, not only one, and

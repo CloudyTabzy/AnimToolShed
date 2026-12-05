@@ -521,9 +521,44 @@ def handles_as_values(obj, bone, path, fcurves, keys, handle_values):
         result.append(values)
     return result
 
+#constraints that turn or scale their owner and never move its head, or an object's origin
+HEAD_KEEPING = {'COPY_ROTATION', 'COPY_SCALE', 'DAMPED_TRACK', 'TRACK_TO', 'LOCKED_TRACK', 'LIMIT_ROTATION',
+                'LIMIT_SCALE', 'MAINTAIN_VOLUME', 'STRETCH_TO'}
+
+def keeps_head(owner):
+    '''True when the owner has constraints that act and none of them can move its head'''
+    acting = [constraint for constraint in owner.constraints if not constraint.mute and constraint.influence > 0.0]
+    return bool(acting) and all(constraint.type in HEAD_KEEPING for constraint in acting)
+
+def unconstrained_space(self, obj, bone):
+    '''The space of the location of the bone or object before its own constraints, from the evaluated pose of its
+    parents; None where it does not take them the plain way (local location, inherit rotation, full inherit scale,
+    not connected; an object parent)'''
+    if not self.posemode:
+        #the matrix_basis of an object holds its deltas too: the space is its parent's
+        if obj.parent is None:
+            return Matrix.Identity(4)
+        if obj.parent_type != 'OBJECT':
+            return None
+        return obj.parent.matrix_world @ obj.matrix_parent_inverse
+    rest = bone.bone
+    if rest.use_connect or not rest.use_local_location:
+        return None
+    parent = bone.parent
+    if parent is None:
+        return obj.matrix_world @ rest.matrix_local
+    if not rest.use_inherit_rotation or rest.inherit_scale != 'FULL':
+        return None
+    return obj.matrix_world @ parent.matrix @ parent.bone.matrix_local.inverted_safe() @ rest.matrix_local
+
 def location_space(self, obj, bone):
     '''The space the location of the bone or object is in, in world space, on the frame the scene stands on:
-    its parents and its rest position'''
+    its parents and its rest position. Taken from the evaluated pose, which holds the bone's own constraints: a
+    constraint that only turns or scales the bone is left out, the head stays where the location puts it'''
+    if keeps_head(bone):
+        space = unconstrained_space(self, obj, bone)
+        if space is not None:
+            return space
     world = obj.matrix_world @ bone.matrix if self.posemode else bone.matrix_world
     return world @ bone.matrix_basis.inverted_safe()
 
@@ -563,16 +598,10 @@ def still_space(self, context, obj, bone):
     if in_camera_space(self, context):
         return None
     if not self.posemode:
-        #the matrix_basis of an object holds its deltas too: the space is its parent's
-        if obj.constraints or obj.rigid_body is not None or (obj.parent is not None and obj.parent_type != 'OBJECT'):
+        if obj.constraints or obj.rigid_body is not None or not object_still(obj.parent):
             return None
-        if not object_still(obj.parent):
-            return None
-        return obj.parent.matrix_world @ obj.matrix_parent_inverse if obj.parent is not None else Matrix.Identity(4)
-    rest = bone.bone
-    if rest.use_connect or not rest.use_local_location:
-        return None
-    if bone.parent is not None and (not rest.use_inherit_rotation or rest.inherit_scale != 'FULL'):
+        return unconstrained_space(self, obj, bone)
+    if unconstrained_space(self, obj, bone) is None:
         return None
     if not object_still(obj) or animated_paths(obj.data):
         return None
@@ -596,10 +625,7 @@ def still_space(self, context, obj, bone):
                 moved = moved[:constraint.chain_count + 1]
             if names.intersection(moved_bone.name for moved_bone in moved):
                 return None
-    parent = bone.parent
-    if parent is None:
-        return obj.matrix_world @ rest.matrix_local
-    return obj.matrix_world @ parent.matrix @ parent.bone.matrix_local.inverted_safe() @ rest.matrix_local
+    return unconstrained_space(self, obj, bone)
 
 def location_values(self, bone, values):
     '''The location a handle's values give, a channel without an F-curve from the pose. An object's delta location
