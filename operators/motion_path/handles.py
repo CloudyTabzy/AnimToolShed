@@ -27,7 +27,9 @@ import math
 import numpy as np
 from mathutils import Matrix, Vector
 from .channels import add_frame_offset, get_fcu_path
-from .coords import camera_to_world, coords_2d_update, coords_cursor_offset, in_camera_space, world_to_camera
+from .coords import (
+    camera_to_world, coords_2d_update, coords_cursor_offset, in_camera_space, item_cursor_offset, world_to_camera,
+)
 
 def handles_selection_clear(self):
     '''Deselect every handle. The handles of keys that stay selected are kept: get_handles drops the others'''
@@ -550,6 +552,67 @@ def unconstrained_space(self, obj, bone):
     if not rest.use_inherit_rotation or rest.inherit_scale != 'FULL':
         return None
     return obj.matrix_world @ parent.matrix @ parent.bone.matrix_local.inverted_safe() @ rest.matrix_local
+
+#rounds of correcting a dropped key of a bone whose constraints can move its head
+SETTLE_ROUNDS = 8
+
+def moves_head(owner):
+    '''True when a constraint of the owner that acts may move its head: the space of its location from the evaluated
+    pose is only close then'''
+    return any(not constraint.mute and constraint.influence > 0.0 for constraint in owner.constraints) and not keeps_head(owner)
+
+def dropped_point(self, context, obj_bonename, coord):
+    '''The world point a key dropped on the drawn coordinate stands for, on the frame the scene stands on'''
+    if in_camera_space(self, context):
+        return camera_to_world(self, context, obj_bonename, coord)
+    return Vector(coord) - item_cursor_offset(self, obj_bonename)
+
+def settle_dropped_keys(self, context, bone, obj_bonename, dropped):
+    '''Correct the keys of a bone or object whose own constraints can move its head (Copy Location at part
+    influence, a limit, a blended Child Of) until its head is where each key was dropped: in rounds, each with the
+    scene evaluated on the key's frame. A correction that does not bring the head closer is taken back, so a key that
+    a limit holds stays at the closest place and does not drift. Returns the keys that stayed away from their drop'''
+    obj = bone.id_data
+    scene = context.scene
+    frames = dict.fromkeys(dropped)
+    last = dict()
+    errors = dict()
+    steps = dict()
+    spaces = dict()
+    for _ in range(SETTLE_ROUNDS):
+        corrections = dict()
+        taken_back = dict()
+        for frame in list(frames):
+            scene.frame_set(int(frame))
+            head = obj.matrix_world @ bone.head if self.posemode else obj.matrix_world.translation
+            error = dropped_point(self, context, obj_bonename, dropped[frame]) - head
+            if frame in errors:
+                if error.length > errors[frame].length * 0.9:
+                    #no closer: the last correction goes back, and the key stays
+                    taken_back[frame] = [-value for value in last[frame]]
+                    del frames[frame]
+                    continue
+                #how far the head followed the last change corrects the space along that change (a secant step)
+                step = steps[frame]
+                answer = errors[frame] - error - spaces[frame] @ step
+                #(mathutils has no division of a matrix by a number)
+                spaces[frame] = spaces[frame] + Matrix([[answer[i] * step[j] for j in range(3)] for i in range(3)]) * (1.0 / step.dot(step))
+            else:
+                spaces[frame] = location_space(self, obj, bone).to_3x3()
+            errors[frame] = error
+            if error.length < 1e-5:
+                del frames[frame]
+                continue
+            steps[frame] = spaces[frame].inverted_safe() @ error
+            last[frame] = key_change(self, context, bone, obj_bonename, frame, steps[frame], 'keyframe')
+            corrections[frame] = last[frame]
+        corrections.update(taken_back)
+        if not corrections:
+            break
+        mp_update_keyframes(self, context, obj_bonename, corrections, 'keyframe')
+        if not frames:
+            break
+    return [frame for frame, error in errors.items() if error.length > 1e-3]
 
 def location_space(self, obj, bone):
     '''The space the location of the bone or object is in, in world space, on the frame the scene stands on:

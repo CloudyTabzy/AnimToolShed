@@ -40,7 +40,8 @@ from .velocity import calculate_velocities
 from .notifications import check_notification, get_notification_text, remove_notification
 from .handles import (
     align_handles, get_distance, get_handles, get_rotation_difference, get_side_auto,
-    handles_frame_remove, handles_selection_clear, key_change, keys_blocked, mp_update_keyframes, still_space,
+    handles_frame_remove, handles_selection_clear, key_change, keys_blocked, moves_head, mp_update_keyframes,
+    settle_dropped_keys, still_space,
 )
 from .points import add_distance_to_cyclic, add_distance_to_points, update_mp_points
 
@@ -449,6 +450,7 @@ def apply_keyframe_movement(self, context, event, key, coord_3d):
     # for the  rest of the selected bones      
 
     update_frames = set()
+    unreached = []
     for obj_bonename, frames_distance in self.frames_distance.items():
         objname, bonename = obj_bonename
         obj = context.view_layer.objects[objname]
@@ -466,6 +468,9 @@ def apply_keyframe_movement(self, context, event, key, coord_3d):
         frames_local_distance = dict()
         #the parents and the object, when they are the same on every frame
         space = still_space(self, context, obj, posebone) if self.channels == 'HEADS' else None
+        #where each key was dropped, for a bone whose constraints can move its head
+        settle = key == 'keyframe' and self.channels == 'HEADS' and moves_head(posebone)
+        dropped = {frame : Vector(self.bones_keyframes_coords[obj_bonename][frame]) for frame in frames_distance} if settle else None
         for frame in frames_distance.keys():
             if self.channels == 'HEADS':
                 local_distance = get_distance(key, self, context, posebone, obj_bonename, frame, space)
@@ -477,10 +482,15 @@ def apply_keyframe_movement(self, context, event, key, coord_3d):
 
         #apply the coordinates and distance to all the selected keyframes and handles
         mp_update_keyframes(self, context, obj_bonename, frames_local_distance, key) #
+        if settle:
+            unreached += [(obj_bonename, frame) for frame in settle_dropped_keys(self, context, posebone, obj_bonename, dropped)]
         update_frames.update(frames_distance.keys())
         
     if context.scene.frame_current_final != self.frame_current:
         context.scene.frame_set(int(self.frame_current), subframe = self.frame_current % 1)
+    if unreached:
+        self.report({'WARNING'}, 'Constraints kept %d key%s from where %s dropped' % (len(unreached), '' if len(unreached) == 1 else 's',
+                    'it was' if len(unreached) == 1 else 'they were'))
 
     update_frames = sorted(update_frames)
     if update_frames:

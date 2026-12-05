@@ -220,6 +220,10 @@ Version 0.2.0, December 2026:
     Rotation, Damped Track, Track To, Stretch To, a rotation or scale limit)
     the handles are drawn on its path and a dragged key lands where it was
     dropped.
+  - Under a constraint that can move the bone (Copy Location at part
+    influence, a limit, a blended Child Of) a dragged key is settled until
+    the bone is where it was dropped; where a limit keeps it away, the key
+    stays at the closest place and the tool says so.
   - Cursor Offset draws the path from the 3D cursor also on a rig that is
     moved, turned or scaled; it was off by the rig's own transform.
   - A key or handle dragged on the path moves by how far the mouse travels;
