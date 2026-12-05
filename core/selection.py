@@ -86,6 +86,10 @@ def record(context=None):
     """Note the current selection. Called after every dependency graph update."""
     global _bone_keys, _object_keys
     context = context or bpy.context
+    # A context without a screen (while a window closes) has no selection
+    # members: the order is kept for the next update.
+    if not hasattr(context, "selected_objects"):
+        return
     bones, objects = _context_items(context)
     _bone_keys, _ = _ordered(_bone_keys, bones, _bone_key, context.active_pose_bone)
     _object_keys, _ = _ordered(_object_keys, objects, _object_key, context.active_object)

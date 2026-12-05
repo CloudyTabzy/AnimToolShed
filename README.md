@@ -281,6 +281,8 @@ Version 0.2.0, December 2026:
     keeps them. A chain control whose name a bone of the rig has already is
     named apart, and the chain stretches to the new control instead of to that
     bone.
+- Closing a Blender window no longer prints an error from the add-on in the
+  console, and keeps the order in which bones and objects were selected.
 - `eval()` on stored strings was replaced by literal parsing.
 - `anim_tools.py`, `temp_ctrls.py` and `motion_path.py` became packages.
 - Commented-out code, unused functions and debug output were removed: the
