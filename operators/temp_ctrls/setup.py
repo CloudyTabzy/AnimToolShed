@@ -40,6 +40,15 @@ from .shapes import tempctrl_shape_type
 from .fcurves import get_bone_fcurves
 from .removal import remove_selected, switch_to_original_obj
 
+def other_rigs_bones(context):
+    '''The other armatures with selected bones, by name, with the names of those bones'''
+    obj = context.object
+    rigs = dict()
+    for bone in context.selected_pose_bones or []:
+        if bone.id_data != obj:
+            rigs.setdefault(bone.id_data.name, []).append(bone.name)
+    return list(rigs.items())
+
 def poll_pose_bones(cls, context):
     '''The poll of the setups: they work on the bones of a rig that can be changed'''
     obj = context.object
@@ -57,6 +66,7 @@ class SetupOperator:
     interactive = False
 
     def invoke(self, context, event):
+        self.other_rigs = other_rigs_bones(context)
         result = self.begin(context, interactive = True)
         if result is not None:
             return result
@@ -64,16 +74,64 @@ class SetupOperator:
 
     def execute(self, context):
         if not session.active:
+            self.other_rigs = other_rigs_bones(context)
             result = self.begin(context, interactive = False)
             if result is not None:
                 return result
         try:
             with anim_tools.unreached.collecting():
                 result = self.finish(context)
+                session.clear()
+                if result == {'FINISHED'}:
+                    self.setup_other_rigs(context, getattr(self, 'other_rigs', None) or [])
             anim_tools.unreached.report(self, ("its baked pose", "their baked pose"))
             return result
         finally:
             session.clear()
+
+    def setup_other_rigs(self, context, rigs):
+        '''Make the same setup, with the same options, on the selected bones of each other armature: one rig at a
+        time, each with a controller of its own, as if it was the only one selected. A setup over several rigs at
+        once mixed up their bones, and only one of them could be baked back'''
+        done = []
+        if context.object is not None:
+            done.append(context.object.animtoolbox.controlled or context.object)
+        for rig_name, bone_names in rigs:
+            rig = bpy.data.objects.get(rig_name)
+            if rig is None or not library.can_change(rig):
+                continue
+            if context.mode != 'OBJECT':
+                bpy.ops.object.mode_set(mode = 'OBJECT')
+            for obj in context.selected_objects:
+                obj.select_set(False)
+            rig.select_set(True)
+            context.view_layer.objects.active = rig
+            bpy.ops.object.mode_set(mode = 'POSE')
+            for bone in rig.pose.bones:
+                bone.select = bone.name in bone_names
+            try:
+                if self.begin(context, interactive = False) is None:
+                    if self.finish(context) == {'FINISHED'}:
+                        done.append(rig)
+            finally:
+                session.clear()
+        if len(done) < 2:
+            return
+        #every rig and its controllers selected, the controller rigs in pose mode with their controls selected, as
+        #one setup leaves them: one bake back then finds all of them
+        done = [rig for rig in done if rig is not None and rig.name in context.view_layer.objects]
+        ctrls = [item.controller for item in context.scene.btc.ctrl_items
+                 if item.controller is not None and item.controlled in done and item.controller.name in context.view_layer.objects]
+        if context.mode != 'OBJECT':
+            bpy.ops.object.mode_set(mode = 'OBJECT')
+        for obj in done + ctrls:
+            obj.select_set(True)
+        armature_ctrls = [ctrl for ctrl in ctrls if ctrl.type == 'ARMATURE']
+        if armature_ctrls:
+            context.view_layer.objects.active = armature_ctrls[-1]
+            bpy.ops.object.mode_set(mode = 'POSE')
+        elif ctrls:
+            context.view_layer.objects.active = ctrls[-1]
 
     def begin(self, context, interactive):
         '''Create the controllers. Returns None when they are ready, otherwise the result the operator ends with'''
@@ -104,15 +162,10 @@ class SetupOperator:
         return False
 
     def selected_bones(self, context):
-        '''The selected bones of the active armature. A setup and its bake back work on one rig: with bones of
-        other armatures selected as well, their curves were mixed up with those of the same names on this rig, and
-        the bake back left constraints on them. They are left out, and the operator says so'''
+        '''The selected bones of the active armature. A setup works on one rig: the bones of other armatures get a
+        setup of their own afterwards (setup_other_rigs)'''
         obj = context.object
-        bones = context.selected_pose_bones or []
-        others = sorted({bone.id_data.name for bone in bones if bone.id_data != obj})
-        if others:
-            self.report({'WARNING'}, 'Temp Ctrls work on one rig at a time, the bones of %s were left out' % ', '.join('"%s"' % name for name in others))
-        return [bone for bone in bones if bone.id_data == obj]
+        return [bone for bone in context.selected_pose_bones or [] if bone.id_data == obj]
 
 def target_bone_position(self, context):
     '''get the bone position for track constraint depending on the Axis'''

@@ -123,10 +123,11 @@ Version 0.2.0, December 2026:
     armature (negative scale) Track mode leaves the twist out and says so,
     instead of turning the bones half a turn; a bone that does not inherit
     its parent's rotation gets the right twist.
-  - With bones of two armatures selected in pose mode the setups work on the
-    active armature and say which rigs they left out. Before, a second rig
-    with the same bone names followed the wrong controls, could get wrong
-    keys from the bake back, and kept constraints after it.
+  - With bones of several armatures selected in pose mode each rig gets the
+    setup, with a controller of its own, and one bake back restores all of
+    them. Before, a second rig with the same bone names followed the wrong
+    controls, could get wrong keys from the bake back, and kept constraints
+    after it.
   - Temp IK keeps the motion of a chain whose bones have an animated scale,
     or no keys of their own while their parent moves. With Smart Bake its
     controllers are fitted between the keys like the other setups, and follow
