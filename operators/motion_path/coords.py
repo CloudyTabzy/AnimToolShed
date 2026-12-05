@@ -116,28 +116,23 @@ def get_keyframe_coord2d(self):
     mouse_x, mouse_y = int(self.mouse_x), int(self.mouse_y)
     if (mouse_x, mouse_y) in self.coords2d_ranges:
 
-        #get both coordinates for the keyframes and for the handles
-        coords2d_bones_frames = self.coords2d_bones_frames.copy()
-        if self.coords2d_handles_r or self.coords2d_handles_l:
-            coords2d_bones_frames.update(self.coords2d_handles_r.copy())
-            coords2d_bones_frames.update(self.coords2d_handles_l.copy())
-
-        #creating a dict with the coords and difference from mouse, using the difference as the key to find the coord.
+        #the keys and the handles in range of the mouse, the closest wins. A key wins over a handle as close: in a
+        #view along the direction of a handle the handle lies on its key.
         #The range is read once: every attribute of the operator is looked up through Blender first
         range_value = self.range_value
-        coords_2d_dict = dict()
-        for coord_2d, bone_frame in coords2d_bones_frames.items():
-            x_diff = abs(mouse_x - int(coord_2d[0]))
-            y_diff = abs(mouse_y - int(coord_2d[1]))
-            #get all the coords that are inside the range
-            if x_diff <= range_value and y_diff <= range_value:
-                coords_2d_dict.update({(x_diff, y_diff) : coord_2d})
-                
-        if coords_2d_dict:
-            #compare the coords in the range value to see which one is the closest to the mouse
-            coord_2d_key = min(coords_2d_dict.keys())
-            coord_2d = coords_2d_dict[coord_2d_key]
-            return coord_2d, coords2d_bones_frames[coord_2d]
+        closest = None
+        for rank, coords in ((0, self.coords2d_bones_frames), (1, self.coords2d_handles_r), (1, self.coords2d_handles_l)):
+            for coord_2d, bone_frame in coords.items():
+                x_diff = abs(mouse_x - int(coord_2d[0]))
+                y_diff = abs(mouse_y - int(coord_2d[1]))
+                if x_diff > range_value or y_diff > range_value:
+                    continue
+                candidate = (x_diff * x_diff + y_diff * y_diff, rank)
+                if closest is None or candidate < closest[0]:
+                    closest = (candidate, coord_2d, bone_frame)
+
+        if closest is not None:
+            return closest[1], closest[2]
         
     return None, None
 
@@ -159,10 +154,10 @@ def mouse_hover_keyframe(self, event):
     if bone_frame is None:
         return
     
-    if coords_2d in self.coords2d_bones_frames:
+    if coords_2d in self.coords2d_bones_frames and self.coords2d_bones_frames[coords_2d] == bone_frame:
         self.hover_bone_frame = {key : bone_frame if key == 'keyframe' else None for key in self.hover_bone_frame.keys()}
         key = 'keyframe'
-    elif coords_2d in self.coords2d_handles_r:
+    elif coords_2d in self.coords2d_handles_r and self.coords2d_handles_r[coords_2d] == bone_frame:
        self.hover_bone_frame = {key : bone_frame if key == 'handle_r' else None for key in self.hover_bone_frame.keys()}
        key = 'handle_r'
     elif coords_2d in self.coords2d_handles_l:

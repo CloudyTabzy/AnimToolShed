@@ -208,6 +208,8 @@ Version 0.2.0, December 2026:
   - A key that a scaled strip plays between two frames has handles and takes
     a new handle type; a handle type chosen with no key selected is no longer
     applied to the next key; Shift pressed outside the view counts.
+  - Where a handle lies on its key on the screen (a view along the handle)
+    the mouse takes the key, and of several points in reach the nearest.
   - In a view split in four every region can be edited, not only one, and
     with more than one window the path takes the region under the mouse in
     the window it runs in.
