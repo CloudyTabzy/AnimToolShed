@@ -249,11 +249,17 @@ class WorldSpaceCtrls(SetupOperator, bpy.types.Operator, WorldSpaceProperties):
         hidden_objs = {obj for obj in context.view_layer.objects if obj and obj.hide_get()}
         included_collections = exclude_collections(self.temp_col, context, objs)
 
-        #store the matrices for the target ctrls before changing their position in edit mode
+        #store the matrices for the target ctrls before changing their position in edit mode. prepare() moved the
+        #track targets along their bones through their location: without the dialog in between nothing evaluated
+        #that yet, and the targets would be stored on the heads of the bones
+        context.view_layer.update()
         ctrl_matrices = dict()
         for ctrl in session.ctrls:
             ctrl_matrices.update({ctrl: ctrl.matrix.copy()})
             
+        if self.ws_type == 'TRACK' and self.twist:
+            self.twist = self.keep_twist(session.selected)
+
         bpy.ops.object.mode_set(mode = 'EDIT')
         root_ctrl = parent_ctrls_to_root(session.root_name, session.rig, session.ctrls)
 
@@ -431,6 +437,10 @@ def add_twist_helpers(self, selected, root_name):
             add_bone_to_collection(session.rig, mch_parent, col_name = 'MCH', visible = False)
 
         mch_bone = add_ctrl_bone(session.rig, bone, mch_parent, 'ORG_ROT_', orient_world = False)
+        #the twist is copied from the local rotation of this helper to that of the bone: their local spaces only
+        #match when the helper inherits from its parent as the bone does
+        mch_bone.use_inherit_rotation = bone.bone.use_inherit_rotation
+        mch_bone.inherit_scale = bone.bone.inherit_scale
         add_bone_to_collection(session.rig, mch_bone, col_name = 'MCH', visible = False)
         mch_bones.append(mch_bone)
 

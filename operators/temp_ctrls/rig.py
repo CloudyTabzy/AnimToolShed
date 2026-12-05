@@ -55,8 +55,10 @@ def add_empty(context, source=None, nameextension = 'Ctrl_'):
         empty.empty_display_size *= source.length
     empty.empty_display_type = btc.shape_type
     
-    #for a bone or cursor assign matrix, for empty matrix world
-    if hasattr(source, 'matrix'):
+    #for a bone or cursor assign matrix, for empty matrix world. The matrix of a bone is in the space of its armature
+    if isinstance(source, bpy.types.PoseBone):
+        empty.matrix_world = source.id_data.matrix_world @ source.matrix
+    elif hasattr(source, 'matrix'):
             empty.matrix_world = source.matrix.to_4x4()
     elif hasattr(source, 'matrix_world'):
         empty.matrix_world = source.matrix_world.to_4x4()

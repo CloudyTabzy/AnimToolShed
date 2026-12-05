@@ -158,7 +158,10 @@ def target_empty_position(self, context):
     
     for ctrl, bone in zip(session.ctrls, session.selected):
         
-        matrix = get_bone_matrix(bone)   
+        #the matrix of a bone is in the space of its armature
+        matrix = get_bone_matrix(bone)
+        if isinstance(bone, bpy.types.PoseBone):
+            matrix = bone.id_data.matrix_world @ matrix
         ctrl.matrix_world = matrix
         
         if self.ws_type != 'TRACK':
@@ -169,8 +172,8 @@ def target_empty_position(self, context):
         value = [0, 0, 0]
         value[axes[axis]] = bone.length * self.offset * dir
         local_translation = mathutils.Vector(value)
-        bone_local_translation = bone.matrix.to_3x3() @ local_translation
-        ctrl.matrix_world.translation = bone.matrix.translation + bone_local_translation
+        bone_local_translation = matrix.to_3x3() @ local_translation
+        ctrl.matrix_world.translation = matrix.translation + bone_local_translation
 
 class BakeToEmpties(SetupOperator, bpy.types.Operator, WorldSpaceProperties):
     """Copy and bake the animation to temporary controls"""
@@ -343,6 +346,8 @@ class BakeToEmpties(SetupOperator, bpy.types.Operator, WorldSpaceProperties):
         
         #select which constraints are going to be added
         con_type = 'DAMPED_TRACK' if self.ws_type == 'TRACK' else 'COPY_TRANSFORMS'
+        if self.ws_type == 'TRACK' and self.twist:
+            self.twist = self.keep_twist(session.selected)
         for ctrl, bone in zip(session.ctrls, session.selected):
             #assigning also the setup
             if self.ws_type == 'TRACK':

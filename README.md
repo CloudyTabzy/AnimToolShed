@@ -116,6 +116,13 @@ Version 0.2.0, December 2026:
     whose pose stays as it is no longer waits for a scene update.
   - Smart Bake fits the curve after a key that came from another layer or
     from the controller.
+  - Track mode keeps the motion: from a script or "Adjust Last Operation" the
+    targets were put back on the heads of the bones, which then turned; the
+    empties of Bake to Empties and "Add Empties" were placed away from their
+    bones on an armature that is moved, turned or scaled. On a mirrored
+    armature (negative scale) Track mode leaves the twist out and says so,
+    instead of turning the bones half a turn; a bone that does not inherit
+    its parent's rotation gets the right twist.
   - With bones of two armatures selected in pose mode the setups work on the
     active armature and say which rigs they left out. Before, a second rig
     with the same bone names followed the wrong controls, could get wrong

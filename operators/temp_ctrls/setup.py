@@ -93,6 +93,16 @@ class SetupOperator:
         if self.interactive or not self.properties.is_property_set(name, ghost = False):
             setattr(self, name, value)
 
+    def keep_twist(self, items):
+        '''False, with a warning, when Track controls would twist bones of an armature with a negative scale: the
+        twist is a rotation copied from the controller, which turns a mirrored bone half a turn about its axis.
+        The controls only aim those bones then, which keeps their pose'''
+        mirrored = sorted({item.id_data.name for item in items if item.id_data.matrix_world.determinant() < 0})
+        if not mirrored:
+            return True
+        self.report({'WARNING'}, 'The Track controls do not twist the bones of "%s": it is mirrored by a negative scale' % '", "'.join(mirrored))
+        return False
+
     def selected_bones(self, context):
         '''The selected bones of the active armature. A setup and its bake back work on one rig: with bones of
         other armatures selected as well, their curves were mixed up with those of the same names on this rig, and
