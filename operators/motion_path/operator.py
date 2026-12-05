@@ -212,6 +212,7 @@ class MotionPathOperator(bpy.types.Operator):
         self.prev_event_value = None # records the previous mouse event to see if it was just a click and release for selecting
         self.initial_coord = None #the starting point of the coords when starting to move them with g or mouse press
         self.grab_offset = Vector() #where the grabbed point is from the mouse when the move starts
+        self.blend_cache = None #the blends of keys measured during a release
         self.prev_view_matrix = context.region_data.view_matrix.copy() #caluclating 2d coordinates only when view and window matrixchange
         self.prev_window_matrix = context.region_data.window_matrix.copy()
         self.prev_region = context.region.as_pointer()

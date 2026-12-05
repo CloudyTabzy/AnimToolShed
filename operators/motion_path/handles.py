@@ -204,11 +204,24 @@ def rotation_values(pb, matrix):
     quaternion.make_compatible(pb.rotation_quaternion)
     return quaternion
 
+def blend_on(self, bone, transform, curves, frame):
+    '''anim_tools.blend_of_keys, kept for the rest of a release when the release keeps a cache (self.blend_cache): the
+    strips below do not change within it, and a location key is blended in a straight line, so its blend does not
+    depend on its value. Each measurement keys the property twice through Blender'''
+    cache = getattr(self, 'blend_cache', None)
+    if cache is None or transform != 'location':
+        return anim_tools.blend_of_keys(bone, transform, curves, frame)
+    name = bone.name if self.posemode else ''
+    entry = (bone.id_data.name, name, round(frame, 4), tuple((fcu.data_path, fcu.array_index) for fcu in curves))
+    if entry not in cache:
+        cache[entry] = {(fcu.data_path, fcu.array_index) : value for fcu, value in anim_tools.blend_of_keys(bone, transform, curves, frame).items()}
+    return {fcu : cache[entry][(fcu.data_path, fcu.array_index)] for fcu in curves}
+
 def key_change(self, context, bone, obj_bonename, frame, change, key):
     '''A change of the property on the frame of a key, as a change of the keys of the assigned action. They are the
-    same without the NLA. In the NLA a key is blended with what the strips play: a key gets the value Blender would
-    key for the changed pose, and a handle moves by the change divided by how much a key counts on that frame.
-    Where the layer has no influence nothing changes'''
+    same without the NLA. In the NLA a key is blended with what the strips play: a rotation key gets the value Blender
+    would key for the changed pose; a location key and a handle move by the change divided by how much a key counts
+    on that frame, as location is blended in a straight line. Where the layer has no influence nothing changes'''
     obj = bone.id_data
     if not change or animdata.keys_are_values(obj):
         return change
@@ -217,7 +230,7 @@ def key_change(self, context, bone, obj_bonename, frame, change, key):
     fcurves = animdata.assigned_fcurves(obj)
     curves = [fcurves.find(data_path = path, index = i) for i in range(array_len)]
     found = [fcu for fcu in curves if fcu is not None]
-    if key == 'keyframe':
+    if key == 'keyframe' and transform != 'location':
         #the pose of the key's frame, changed
         set_scene_time(context.scene, frame)
         current = tuple(bone.path_resolve(transform))
@@ -228,7 +241,9 @@ def key_change(self, context, bone, obj_bonename, frame, change, key):
             setattr(bone, transform, current)
         key_time = add_frame_offset(obj, frame, add = True)
         return [keyed[fcu] - fcu.evaluate(key_time) if fcu is not None else 0.0 for fcu in curves]
-    blend = anim_tools.blend_of_keys(bone, transform, found, frame)
+    #a location key or a handle: location is blended in a straight line, a key moves by the change divided by how much
+    #a key counts on that frame
+    blend = blend_on(self, bone, transform, found, frame)
     return [change[i] / blend[fcu][1] if fcu is not None and blend[fcu][1] else 0.0 for i, fcu in enumerate(curves)]
 
 def keys_blocked(self, obj):
@@ -498,7 +513,7 @@ def get_frame_keys(obj, fcurves, path, array_len, frames):
 
     return frame_keys, key_fcurves
 
-def handles_as_values(obj, bone, path, fcurves, keys, handle_values):
+def handles_as_values(self, obj, bone, path, fcurves, keys, handle_values):
     '''The values of the handles as values of the property, one list for each side. A channel without a key on the
     frame keeps the value of its curve there, and a channel without an F-curve is None (it is taken from the pose
     on the handle's frame). In the NLA a key is blended with what the strips play: a handle shows what its value
@@ -507,7 +522,7 @@ def handles_as_values(obj, bone, path, fcurves, keys, handle_values):
     key_scene = add_frame_offset(obj, key_time)
     transform = path.rsplit('.', 1)[-1]
     curves = [fcurves.find(data_path = path, index = i) for i in range(len(keys))]
-    blend = anim_tools.blend_of_keys(bone, transform, [fcu for fcu in curves if fcu is not None], key_scene)
+    blend = blend_on(self, bone, transform, [fcu for fcu in curves if fcu is not None], key_scene)
     if any(offset is None for offset, factor in blend.values()):
         #where the layer has no influence a handle changes nothing: it stays on the pose of the key's frame
         set_scene_time(bpy.context.scene, key_scene)
@@ -802,7 +817,7 @@ def get_handles(self, context, only_missing = False):
             handles_left_frame = add_frame_offset(obj, handles_left_frame, add = False)
 
             if self.channels == 'HEADS':
-                handle_right_values, handle_left_values = handles_as_values(obj, bone, path, fcurves, keys, (handle_right_values, handle_left_values))
+                handle_right_values, handle_left_values = handles_as_values(self, obj, bone, path, fcurves, keys, (handle_right_values, handle_left_values))
 
             get_handle_type(self, obj_bonename, frame, keys)
 

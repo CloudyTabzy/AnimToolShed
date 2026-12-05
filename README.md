@@ -193,7 +193,8 @@ Version 0.2.0, December 2026:
     dragging a key or a handle redraws the path 5 to 15 times faster: a path
     with a key on every frame stays smooth. Releasing a drag of many
     selected keys in a heavy scene is several times faster when the bone's
-    parents and the object do not move (40 keys: 115 ms before, 15 ms).
+    parents and the object do not move (40 keys: 115 ms before, 15 ms), and
+    about twice as fast for keys in an NLA layer.
   - The selection and smooth brushes no longer stop the motion path when keys
     of another path are under the brush, and one stroke of the selection
     brush is one undo step.

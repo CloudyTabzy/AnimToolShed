@@ -449,6 +449,14 @@ def apply_keyframe_movement(self, context, event, key, coord_3d):
     #Using obj_bonename for hovered object to get the distance, and the selected_obj_bonename
     # for the  rest of the selected bones      
 
+    #one measurement of a key's blend serves its key and its handles for the whole release
+    self.blend_cache = dict()
+    try:
+        apply_moved_keys(self, context, event, key, coord_3d)
+    finally:
+        self.blend_cache = None
+
+def apply_moved_keys(self, context, event, key, coord_3d):
     update_frames = set()
     unreached = []
     for obj_bonename, frames_distance in self.frames_distance.items():
