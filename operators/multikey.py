@@ -277,7 +277,7 @@ def evaluate_value(self, context):
                 fcu.update()
                             
 class MULTIKEY_OT_Multikey(bpy.types.Operator):
-    """Edit all selected keyframes"""
+    """Add the change of the current pose to every selected key: the difference between the pose and the animation on the current frame"""
     bl_label = "Edit Selected Keyframes"
     bl_idname = "animtoolbox.multikey"
     bl_options = {'REGISTER', 'UNDO'}  
@@ -285,8 +285,13 @@ class MULTIKEY_OT_Multikey(bpy.types.Operator):
     @classmethod
     def poll(cls, context):
         obj = context.active_object
-        return (obj is not None and obj.animation_data is not None and not context.scene.tool_settings.use_keyframe_insert_auto
-                and library.poll(cls, context))
+        if obj is None or obj.animation_data is None:
+            cls.poll_message_set("The active object has no animation")
+            return False
+        if context.scene.tool_settings.use_keyframe_insert_auto:
+            cls.poll_message_set("Switch auto keying off: Multikey adds the change of the pose to the keys itself")
+            return False
+        return library.poll(cls, context)
       
     def execute(self, context):
         evaluate_value(self, context)

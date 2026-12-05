@@ -86,6 +86,7 @@ class SmartBakeToKeys(bpy.types.Operator):
     def poll(cls, context):
         obj = context.object
         if obj is None or obj.mode != 'POSE' or not context.selected_pose_bones:
+            cls.poll_message_set("Select the bones to bake, in Pose Mode")
             return False
         return library.poll(cls, context)
 

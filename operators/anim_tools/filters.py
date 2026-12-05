@@ -114,7 +114,7 @@ def filter_draw_ui(self, attr, titel = True):
         row.prop(attr, 'filter_keyframes', text = '')
 
 class FilterUI(bpy.types.Operator):
-    """Filter Location Rotation and Scale Properties"""
+    """Choose the location, rotation and scale channels that the tools change (Paste Matrix, Inbetweens, Bake Temp Ctrls). All channels when none is chosen"""
     bl_idname = "fcurves.filter_ui"
     bl_label = "Filter              W     X     Y     Z"
     bl_options = {'REGISTER', 'UNDO'}

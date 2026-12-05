@@ -37,7 +37,7 @@ from .bake import smartbake, smartbake_to_ctrls
 from .state import smartbake_fit
 
 class BakeTempCtrls(bpy.types.Operator):
-    """Bake all the bones with constraints to the Temp Ctrls"""
+    """Bake the motion of the Temp Ctrls back into the keys of the original bones, then remove the constraints and the controllers as set in Bake & Cleanup Settings"""
     bl_idname = "anim.bake_temp_ctrls"
     bl_label = "Bake Temp Ctrls"
     bl_options = {'REGISTER', 'UNDO'}
@@ -682,9 +682,9 @@ def controllers_remove_child(ctrl, controllers):
     return controllers
 
 class Cleanup(bpy.types.Operator):
-    """Select all the bones that are constrained to the empty"""
+    """Remove the Temp Ctrls without baking: the constraints of the bones, and the controllers when Remove Controllers is on. The bones go back to their own animation"""
     bl_idname = "anim.remove_bones_constraints"
-    bl_label = "Remove_Constrains_from_Bones"
+    bl_label = "Remove Temp Ctrls"
     bl_options = {'REGISTER', 'UNDO'}
 
     def execute(self, context):

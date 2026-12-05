@@ -26,9 +26,9 @@ import bpy
 from ..core import animdata
 
 class GizmoSizeUp(bpy.types.Operator):
-    """Make the transform gizmo larger"""
+    """Make the transform gizmo bigger (Alt Numpad +)"""
     bl_idname = "view3d.gizmo_size_up"
-    bl_label = "Gizmo_Size_Up"
+    bl_label = "Bigger Gizmo"
     bl_options = {'REGISTER', 'UNDO'}
     
     def execute(self, context):
@@ -36,9 +36,9 @@ class GizmoSizeUp(bpy.types.Operator):
         return {'FINISHED'}
        
 class GizmoSizeDown(bpy.types.Operator):
-    """Make the transform gizmo smaller"""
+    """Make the transform gizmo smaller (Alt Numpad -)"""
     bl_idname = "view3d.gizmo_size_down"
-    bl_label = "Gizmo_Size_Down"
+    bl_label = "Smaller Gizmo"
     bl_options = {'REGISTER', 'UNDO'}
     
     def execute(self, context):
@@ -88,7 +88,7 @@ def isolate_pose_mode(scene):
             obj.hide_set(True)
 
 class IsolatePoseMode(bpy.types.Operator):
-    """Isolates armatures during pose mode"""
+    """While the active armature is in Pose Mode, hide the other armatures, and show them again when it leaves Pose Mode. Press again to switch it off"""
     bl_idname = "anim.isolate_pose_mode"
     bl_label = "Isolate Pose Mode"
     bl_options = {'REGISTER', 'UNDO'}
@@ -111,14 +111,17 @@ class IsolatePoseMode(bpy.types.Operator):
         return {'FINISHED'}
     
 class SwitchBoneCollectionsVisibility(bpy.types.Operator):
-    """Turn all bone collections visible and then press again to switch back"""
+    """Show every bone collection of the armature; press again to bring back the visibility they had"""
     bl_idname = "anim.switch_collections_visibility"
-    bl_label = "Bone Collections Visibility"
+    bl_label = "Show All Bone Collections"
     bl_options = {'REGISTER', 'UNDO'}
     
     @classmethod
     def poll(cls, context):
-        return context.object is not None and context.object.type == 'ARMATURE'
+        if context.object is not None and context.object.type == 'ARMATURE':
+            return True
+        cls.poll_message_set("The active object has to be an armature")
+        return False
     
     def execute(self, context):
         obj = context.object

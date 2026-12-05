@@ -37,6 +37,9 @@ from the menu in the top right corner and pick the zip.
 As a classic add-on: copy the add-on's folder into Blender's `scripts/addons`
 folder and enable "AnimToolShed" in the add-on preferences.
 
+The tools are in the sidebar of the 3D viewport (N), on the AnimToolShed tab;
+the add-on preferences move the panels to another tab, such as Animation.
+
 AnimToolShed has its own extension id (`animtoolshed`), so it can be
 installed beside the original AnimToolBox. Enable only one of the two at a
 time: AnimToolShed keeps the operator and property names of AnimToolBox
@@ -124,6 +127,16 @@ Version 0.2.0, December 2026:
   plays, and on a repeating strip only the cycle stored in the action. Bones
   of a Temp Ctrls setup are left out (bake them back with Bake Temp Ctrls), as
   are bones with an axis-angle rotation (convert their rotation mode first).
+- A new sidebar layout, on a tab of its own (AnimToolShed). The main panel
+  names the active object and bone, the selection and what is running;
+  Temp Controls, Animation Tools, Motion Path and Viewport are panels of
+  their own, and the settings not needed all the time fold away. Buttons
+  carry Blender's own icons and readable labels, every button and setting
+  has a tooltip that says what it does, and a greyed-out button says why it
+  cannot run (bones have to be selected in Pose Mode, the markers retimer
+  needs two markers, Multikey needs auto keying off). Wrong tooltips of the
+  original were corrected: the motion path's colors, channel and frame end,
+  the rotation mode, the selection and cleanup tools.
 - Temp Ctrls
   - The four setups run from a script and from "Adjust Last Operation".
     Cancelling a setup dialog removes what it had started to build.

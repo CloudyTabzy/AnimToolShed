@@ -112,16 +112,19 @@ def left_out_message(items):
 # Operator with modal and draw handler
 class MotionPathOperator(bpy.types.Operator):
     
-    """Creates a custom motion path"""
+    """Show the motion path of the selection, with keys and handles that can be dragged in the viewport to change the animation. Press again to stop"""
     bl_idname = "object.motion_path_operator"
-    bl_label = "Motion Path Operator"
+    bl_label = "Editable Motion Path"
     bl_options = {'REGISTER', 'UNDO'}
     
     @classmethod
     def poll(cls, context):
         if context.scene.emp.motion_path:
             return True
-        return bool(context.selected_objects) and library.poll(cls, context)
+        if not context.selected_objects:
+            cls.poll_message_set("Select the objects or bones to show the path of")
+            return False
+        return library.poll(cls, context)
     
     @property
     def range_value(self):

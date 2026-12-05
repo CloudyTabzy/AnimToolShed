@@ -198,9 +198,9 @@ def relative_cursor_handlers(add):
             handler_list.remove(function)
 
 class RelativeCursor(bpy.types.Operator):
-    """Cursor moves relative to the selection to use as a Temp Pivot"""
+    """Make the 3D cursor move with the selection, so that it can be a pivot that follows the animation. Press again to stop"""
     bl_idname = "anim.relative_cursor"
-    bl_label = "Relative Cursor"
+    bl_label = "Relative Cursor Pivot"
     bl_options = {'REGISTER', 'UNDO'}
     
     def execute(self, context):

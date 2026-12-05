@@ -58,7 +58,10 @@ def other_rigs_bones(context):
 def poll_pose_bones(cls, context):
     '''The poll of the setups: they work on the bones of a rig that can be changed'''
     obj = context.object
-    return bool(context.selected_objects) and obj is not None and obj.mode == 'POSE' and library.poll(cls, context)
+    if not context.selected_objects or obj is None or obj.mode != 'POSE':
+        cls.poll_message_set("Needs a rig in Pose Mode, with the bones to control selected")
+        return False
+    return library.poll(cls, context)
 
 class SetupOperator:
     '''Shared by the operators that create a Temp Ctrls setup.

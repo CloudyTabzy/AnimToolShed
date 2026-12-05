@@ -38,6 +38,7 @@ def poll_armature(cls, context):
     The armature of a library override stays linked'''
     obj = context.object
     if obj is None or obj.type != 'ARMATURE':
+        cls.poll_message_set("The active object has to be an armature")
         return False
     if not library.is_editable(obj) or not library.is_editable(obj.data):
         cls.poll_message_set('The armature "%s" is linked from a library, its bones cannot be changed' % obj.data.name)
@@ -283,9 +284,9 @@ def pose_bbone_setup(bone, posebone):
                
 #####MAIN####
 class BboneWidgets(bpy.types.Operator):
-    """Add Bbone widget controls to the selected bones"""
+    """Add widget controls for the handles of the selected B-Bones"""
     bl_idname = "armature.add_bbone_widgets"
-    bl_label = "Add_Bbone_widgets"
+    bl_label = "Add B-Bone Widgets"
     bl_options = {'REGISTER', 'UNDO'}
     
     @classmethod
@@ -411,9 +412,9 @@ class BboneWidgets(bpy.types.Operator):
         return {"FINISHED"}
         
 class ChainControls(bpy.types.Operator):
-    """Add parent and target controls to the selected bones to create a chain control"""
+    """Add a parent and a target control to the selected bones, so that the chain can be posed from them"""
     bl_idname = "armature.add_chain_ctrls"
-    bl_label = "Add_Chain_Controls"
+    bl_label = "Add Chain Controls"
     bl_options = {'REGISTER', 'UNDO'}
     
     parents: bpy.props.BoolProperty(name = 'Add Parents', description = "Align the controls 90 degrees to the original bones", default = True)
@@ -495,9 +496,9 @@ class ChainControls(bpy.types.Operator):
         return {"FINISHED"}
 
 class MergeRigs(bpy.types.Operator):
-    """Merge selected rigs to active and keep hierarchy and constraints for shared bones"""
+    """Merge the selected armatures into the active one, keeping the hierarchy and the constraints of the bones they share"""
     bl_idname = "armature.merge"
-    bl_label = "Merge_Rigs"
+    bl_label = "Merge Rigs"
     bl_options = {'REGISTER', 'UNDO'}
     
     @classmethod

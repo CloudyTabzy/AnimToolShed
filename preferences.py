@@ -33,8 +33,8 @@ class AnimToolBoxPreferences(bpy.types.AddonPreferences):
 
     category: bpy.props.StringProperty(
         name="Tab Category",
-        description="Choose a name for the category of the panel",
-        default="Animation",
+        description="The sidebar tab of the 3D viewport that shows the AnimToolShed panels: its own tab by default, or the name of another tab to share it, such as Animation",
+        default="AnimToolShed",
         update=ui.update_panel
     )
     

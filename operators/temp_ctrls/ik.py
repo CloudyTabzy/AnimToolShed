@@ -275,9 +275,9 @@ def add_ik_prop(self, context):
     tempctrl_shape_type(context.scene.btc, context)
 
 class TempIK(SetupOperator, bpy.types.Operator):
-    """Copy and bake the animation to temporary controls"""
+    """Make a temporary IK chain, with an IK control and a pole, for the selected bones, bake the animation to it, and let the bones follow it. Bake Temp Ctrls hands the animation back"""
     bl_idname = "anim.bake_to_temp_ik"
-    bl_label = "Bake_To_Temp_IK"
+    bl_label = "Temp IK Controls"
     bl_options = {'REGISTER', 'UNDO'}
 
     con_back: bpy.props.BoolProperty(name = 'Constraint bones to Ctrls', description = "Constraint the selected bones back to the controls", default = True)

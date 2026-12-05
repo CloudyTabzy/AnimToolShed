@@ -132,14 +132,17 @@ class MatrixClipboard:
 clipboard = MatrixClipboard()
 
 class CopyMatrix(bpy.types.Operator):
-    """Copy the matrix of the selection and store it"""
+    """Copy the world matrix of the selected objects or bones"""
     bl_idname = "anim.copy_matrix"
-    bl_label = "Copy"
+    bl_label = "Copy Matrix"
     bl_options = {'REGISTER', 'UNDO'}
     
     @classmethod
     def poll(cls, context):
-        return context.object is not None
+        if context.object is not None:
+            return True
+        cls.poll_message_set("Select the objects or bones to copy")
+        return False
     
     def invoke(self, context, event):
         
@@ -179,14 +182,17 @@ class CopyMatrix(bpy.types.Operator):
         return {'FINISHED'}
 
 class PasteMatrix(bpy.types.Operator):
-    """paste the matrix of the selection"""
+    """Give the selection the copied world matrix, on the current frame or on the frames chosen in Paste To. Keys are added with auto keying on or on a range"""
     bl_idname = "anim.paste_matrix"
-    bl_label = "Paste"
+    bl_label = "Paste Matrix"
     bl_options = {'REGISTER', 'UNDO'}
     
     @classmethod
     def poll(cls, context):
-        return context.object is not None and library.poll(cls, context)
+        if context.object is None:
+            cls.poll_message_set("Select the objects or bones to paste to")
+            return False
+        return library.poll(cls, context)
     
     def execute(self, context):
         with unreached.collecting():
@@ -280,14 +286,17 @@ class PasteMatrix(bpy.types.Operator):
         return {'FINISHED'}
 
 class CopyRelativeMatrix(bpy.types.Operator):
-    """Copy the relative distance matrix from active between two objects or bones"""
+    """Copy the offset of the selected objects or bones to the active one"""
     bl_idname = "anim.copy_relative_matrix"
-    bl_label = "Copy_Relative_Matrix"
+    bl_label = "Copy Relative Matrix"
     bl_options = {'REGISTER', 'UNDO'}
     
     @classmethod
     def poll(cls, context):
-        return context.object is not None
+        if context.object is not None:
+            return True
+        cls.poll_message_set("Select the objects or bones, and make active the one they are relative to")
+        return False
     
     def invoke(self, context, event):
         obj = context.object
@@ -711,14 +720,17 @@ def paste_bones_matrices(bones_matrices, constrained, x_filter = True, goals = N
         pasted_bones.add(bone)
 
 class PasteRelativeMatrix(bpy.types.Operator):
-    """paste the relative matrix of the selection"""
+    """Put the selection back at the copied offset to the active object or bone, on the current frame or on the frames chosen in Paste To"""
     bl_idname = "anim.paste_relative_matrix"
-    bl_label = "Paste_Relative"
+    bl_label = "Paste Relative Matrix"
     bl_options = {'REGISTER', 'UNDO'}
     
     @classmethod
     def poll(cls, context):
-        return context.object is not None and library.poll(cls, context)
+        if context.object is None:
+            cls.poll_message_set("Select the objects or bones to paste to")
+            return False
+        return library.poll(cls, context)
     
     def execute(self, context):
         with unreached.collecting():

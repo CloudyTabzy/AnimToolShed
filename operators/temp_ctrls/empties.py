@@ -40,9 +40,9 @@ from .setup import SetupOperator, empty_root_prop, get_org_action, keep_on_overr
 from .world_space import WorldSpaceProperties
 
 class AddEmptyCtrls(bpy.types.Operator):
-    """Copy and bake the animation to temporary controls"""
+    """Add a control bone to the Temp Ctrls rig at each selected bone, or at the 3D cursor when no bone is selected. It carries no animation: use it as an extra pivot"""
     bl_idname = "anim.add_empty_ctrl"
-    bl_label = "Add_Empty_Ctrl"
+    bl_label = "Add Empty Control"
     bl_options = {'REGISTER', 'UNDO'}
 
     @classmethod
@@ -178,9 +178,9 @@ def target_empty_position(self, context):
         ctrl.matrix_world.translation = matrix.translation + bone_local_translation
 
 class BakeToEmpties(SetupOperator, bpy.types.Operator, WorldSpaceProperties):
-    """Copy and bake the animation to temporary controls"""
+    """Make an empty for each selected bone, bake the animation to it, and let the bone follow it. Bake Temp Ctrls hands the animation back"""
     bl_idname = "anim.bake_to_empties"
-    bl_label = "Bake_To_Empties"
+    bl_label = "World Space Empties"
     bl_options = {'REGISTER', 'UNDO'}
 
     ws_type: bpy.props.EnumProperty(name = 'Type', description="Select what type of constraints will be used", update = target_empty_position,
@@ -393,9 +393,9 @@ class BakeToEmpties(SetupOperator, bpy.types.Operator, WorldSpaceProperties):
         return None
 
 class AddEmpties(bpy.types.Operator):
-    """Add Empties in the location of the selected bones"""
+    """Add an empty object at each selected bone"""
     bl_idname = "anim.empties_to_bones"
-    bl_label = "Add_Empties"
+    bl_label = "Add Empties at Bones"
     bl_options = {'REGISTER', 'UNDO'}
     
     def execute(self, context):

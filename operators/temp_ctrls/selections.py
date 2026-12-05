@@ -23,9 +23,9 @@ import bpy
 from ...core import selection
 
 class BtcSelections(bpy.types.Operator):
-    """Select all the bones that are constrained to the empty"""
+    """Select the controllers, the bones they drive, or the relatives of the selection, as chosen in the menu beside it"""
     bl_idname = "anim.btc_selections"
-    bl_label = "Selections"
+    bl_label = "Select Temp Ctrls"
     bl_options = {'REGISTER', 'UNDO'}
 
     def execute(self, context):

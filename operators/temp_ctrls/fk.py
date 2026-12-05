@@ -42,9 +42,9 @@ from .setup import (
 )
 
 class TempFK(SetupOperator, bpy.types.Operator):
-    """Copy and bake the animation to a temporary FK chain"""
+    """Make a temporary FK chain for the selected bones, bake the animation to it, and let the bones follow it. Bake Temp Ctrls hands the animation back"""
     bl_idname = "anim.bake_to_temp_fk"
-    bl_label = "Bake_To_Temp_FK"
+    bl_label = "Temp FK Controls"
     bl_options = {'REGISTER', 'UNDO'}
     
     bake: bpy.props.BoolProperty(name = 'Bake Temp Ctrls', description = "Bakes Temp Ctrls, keeps them constrained when unchecked", default = True)

@@ -219,9 +219,9 @@ def add_interpolations(fcurves, fcu_inbetweens, frames = None, time = None):
         fcu.update()
 
 class FindRotationMode(bpy.types.Operator):
-    """Recommend an euler rotation to avoid gimbal lock"""
+    """Choose the euler rotation order that gets closest to gimbal lock the least often in the animation of the selected bones, and set it as the Rotation Mode to convert to"""
     bl_idname = "anim.find_rotation_mode"
-    bl_label = "Find an Euler Rotation Mode"
+    bl_label = "Suggest an Euler Order"
     bl_options = {'REGISTER', 'UNDO'}
 
     
@@ -346,14 +346,17 @@ def convert_rotation(posebone, fcurves, frame, to_rot_mode):
     return new_rot
 
 class ConvertRotationMode(bpy.types.Operator):
-    """Convert the rotation keyframes to a new rotation mode using smartbake"""
+    """Convert the rotation keys of the selected bones to the chosen Rotation Mode, keeping the motion"""
     bl_idname = "anim.convert_rotation_mode"
     bl_label = "Convert Rotation Mode"
     bl_options = {'REGISTER', 'UNDO'}
 
     @classmethod
     def poll(cls, context):
-        return bool(context.selected_pose_bones) and library.poll(cls, context)
+        if not context.selected_pose_bones:
+            cls.poll_message_set("Select the bones to convert, in Pose Mode")
+            return False
+        return library.poll(cls, context)
 
     def switch_rot_mode_keyframes(self, obj, posebone):
         # Switching any rotation mode keyframes to the new rotation mode value using to_rot_mode_index

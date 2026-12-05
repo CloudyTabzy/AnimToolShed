@@ -383,14 +383,17 @@ def add_inbetween_key(self, context):
     quiet.write(self, 'inbetweener', 0.0)
 
 class ApplyKeyframesOffset(bpy.types.Operator):
-    """Offset keyframes for every selected object"""
+    """Keep the keys where the Keyframe Offset slider moved them, and set the slider back to 0"""
     bl_idname = "anim.apply_keyframes_offset"
-    bl_label = "Apply the keyframe offset"
+    bl_label = "Apply Keyframe Offset"
     bl_options = {'REGISTER', 'UNDO'}
 
     @classmethod
     def poll(cls, context):
-        return len(context.selected_objects)
+        if context.selected_objects:
+            return True
+        cls.poll_message_set("Select the objects whose keys were offset")
+        return False
 
     def execute(self, context):
         remove_offset_property(context)
@@ -399,10 +402,9 @@ class ApplyKeyframesOffset(bpy.types.Operator):
         return {'FINISHED'}
 
 class SelectKeyframesOffset(bpy.types.Operator):
-    
-    """Offset keyframes for every selected object"""
+    """Select every object and bone that has a keyframe offset"""
     bl_idname = "anim.select_keyframes_offset"
-    bl_label = "Select_keyframes_offset"
+    bl_label = "Select Offset Keys"
     bl_options = {'REGISTER', 'UNDO'}
 
     def execute(self, context):
@@ -529,14 +531,17 @@ def get_fcurves_frames(selection, fcurves, all_fcurves, frames, attr_index, time
     return frames, attr_index
 
 class ShareKeys(bpy.types.Operator):
-    """Share keyframes between all the selected objects and bones"""
+    """Key every selected object and bone on every frame that one of them has a key on"""
     bl_idname = "anim.share_keyframes"
-    bl_label = "Share_Keyframes"
+    bl_label = "Share Keyframes"
     bl_options = {'REGISTER', 'UNDO'}
     
     @classmethod
     def poll(cls, context):
-        return context.object is not None and library.poll(cls, context)
+        if context.object is None:
+            cls.poll_message_set("Select the objects or bones to share keys between")
+            return False
+        return library.poll(cls, context)
     
     def get_fcurves_set(self, obj_actions):
         fcurves = set()

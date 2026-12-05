@@ -40,34 +40,34 @@ class TempCtrlsSceneSettings(bpy.types.PropertyGroup):
     ctrl_type: bpy.props.EnumProperty(name = 'Controllers', description="Select empties or a bone with a new rig to bake to", items = [('BONE', 'Bone','Bake to bones','BONE_DATA', 0), ('EMPTY', 'Empty', 'Bake to empties', 'EMPTY_ARROWS', 1)])
     ctrl_items: bpy.props.CollectionProperty(type = TempCtrlsItems, override = {'LIBRARY_OVERRIDABLE', 'USE_INSERTION'})
         
-    bake_range_type: bpy.props.EnumProperty(name = 'Bake Range', description="Use either scene, actions length or custom frame range", default = 'KEYFRAMES', update= temp_ctrls.update_range_type,
-        items = [('SCENE', 'Scene Range', 'Bake to the scene range'), ('KEYFRAMES', 'Keyframes Range', 'Bake all the keyframes in the layers'), ('CUSTOM', 'Custom', 'Enter a custom frame range')], override = {'LIBRARY_OVERRIDABLE'})
+    bake_range_type: bpy.props.EnumProperty(name = 'Bake Range', description="The frames that are baked: the scene range, the range of the keys, or a custom range", default = 'KEYFRAMES', update= temp_ctrls.update_range_type,
+        items = [('SCENE', 'Scene Range', 'Bake to the scene range'), ('KEYFRAMES', 'Keyframes Range', 'Bake from the first to the last key'), ('CUSTOM', 'Custom', 'Enter a custom frame range')], override = {'LIBRARY_OVERRIDABLE'})
     bake_range: bpy.props.IntVectorProperty(name='Frame Range', description='Bake to a custom frame range', size = 2, update= temp_ctrls.update_bake_range)
-    bake_layers: bpy.props.BoolProperty(name = "Bake Layers", description = "Use keyframes from all the layers to include in the bake", default = False) 
+    bake_layers: bpy.props.BoolProperty(name = "All Layers", description = "Take the key frames from every NLA layer, not only from the action being edited", default = False) 
     
-    target: bpy.props.EnumProperty(name = 'Affect', description="Cleanup created constraints and empties",  default = 1, 
-        items = [('ALL', 'All Ctrl Rigs','Bake to all Ctrl Rigs', 0),
-                ('SELECTED', 'Selected Chains','Bake to only selected chain controlls', 1),
-                ('RELATIVE', 'Relative Ctrls Rig','Bake to the Relative Control rigs', 2)])
+    target: bpy.props.EnumProperty(name = 'Affect', description="The Temp Ctrls that Bake Temp Ctrls and Cleanup work on",  default = 1, 
+        items = [('ALL', 'All Ctrl Rigs','Every Temp Ctrls setup in the scene', 0),
+                ('SELECTED', 'Selected Chains','The setups of the selected controllers or bones', 1),
+                ('RELATIVE', 'Relative Ctrls Rig','Every setup of the selected rigs: the controller rig or the animated rig is selected', 2)])
                 # ('CONTROLLERS', 'Controllers', 'Remove all the baked empties', 4)])
     
-    selection: bpy.props.EnumProperty(name = 'Select', description="Select all controls, original bones or their relative", default = 'CONTROLLERS',
+    selection: bpy.props.EnumProperty(name = 'Select', description="What Select picks: the controllers, the bones they drive, or the relatives of the selection", default = 'CONTROLLERS',
         items = [('RELATIVE_CTRLS', 'Relative Ctrls','Select the Relative controller to your current selection', 0), 
                 ('RELATIVE_CONSTRAINED', 'Relative Constrained','Select the Relative original constrained bone to your current selection', 1), 
                 ('CONTROLLERS', 'All Ctrls', 'Select all the controller bones or empties', 2), ('CONSTRAINED', 'All Constrained', 'Select all the original constrained bones', 3)])
 
     #smartbake setting
-    linksettings: bpy.props.BoolProperty(name = "Link Settings", description = "Link Settings", default = False, override = {'LIBRARY_OVERRIDABLE'}) 
-    bakesettings: bpy.props.BoolProperty(name = "bake settings", description = "bake settings", default = False, override = {'LIBRARY_OVERRIDABLE'}) 
-    cleansettings: bpy.props.BoolProperty(name = "clean settings", description = "clean settings", default = False, override = {'LIBRARY_OVERRIDABLE'})
-    smartbake: bpy.props.BoolProperty(name = "Smart Bake", description = "Keep Original Frame count", default = True, override = {'LIBRARY_OVERRIDABLE'}) 
+    linksettings: bpy.props.BoolProperty(name = "Chains", description = "Show the tools that link Temp Ctrls chains to each other", default = False, override = {'LIBRARY_OVERRIDABLE'}) 
+    bakesettings: bpy.props.BoolProperty(name = "Bake & Cleanup Settings", description = "Show the settings of Bake Temp Ctrls and Cleanup", default = False, override = {'LIBRARY_OVERRIDABLE'}) 
+    cleansettings: bpy.props.BoolProperty(name = "Cleanup Settings", description = "Show the settings of Cleanup", default = False, override = {'LIBRARY_OVERRIDABLE'})
+    smartbake: bpy.props.BoolProperty(name = "Smart Bake", description = "Bake only on the frames that have keys, with handles that follow the motion between them, instead of a key on every frame", default = True, override = {'LIBRARY_OVERRIDABLE'}) 
     smartbake_margin: bpy.props.FloatProperty(name = "Error Margin", description = "Smart Bake adds a key (key type Generated) where the curve between the keys misses the baked motion by more than this: Blender units for location, radians for rotation (for a quaternion, the angle between the rotations), plain values for scale. 0 keeps only the keys", default = 0.0, min = 0.0, soft_max = 0.1, step = 1, precision = 4, override = {'LIBRARY_OVERRIDABLE'})
     inbetween_keyframes: bpy.props.IntProperty(name = "Inbetween Keyframes", description = "Add inbetween keyframes", default = 0, override = {'LIBRARY_OVERRIDABLE'}) 
-    from_origin: bpy.props.BoolProperty(name = "From Origin", description = "Use Keyframes from Original Bone", default = True, override = {'LIBRARY_OVERRIDABLE'})
-    from_ctrl: bpy.props.BoolProperty(name = "From Controller", description = "Use Keyframes from Controller Bone", default = False, override = {'LIBRARY_OVERRIDABLE'})
-    clean_ctrls: bpy.props.BoolProperty(name = "Remove Ctrls", description = "Remove Controls", default = True, override = {'LIBRARY_OVERRIDABLE'})
-    clean_constraints: bpy.props.BoolProperty(name = "Remove Constraints", description = "Remove Constraints", default = True, override = {'LIBRARY_OVERRIDABLE'})
-    rebake_to_org: bpy.props.BoolProperty(name = "ReBake connections to original bones", description = "ReBake ctrls from connected chains current anim to the original bones", default = False, override = {'LIBRARY_OVERRIDABLE'})
+    from_origin: bpy.props.BoolProperty(name = "From Origin", description = "Bake on the key frames of the original bones", default = True, override = {'LIBRARY_OVERRIDABLE'})
+    from_ctrl: bpy.props.BoolProperty(name = "From Controller", description = "Bake on the key frames of the controllers, including keys added while they were used", default = False, override = {'LIBRARY_OVERRIDABLE'})
+    clean_ctrls: bpy.props.BoolProperty(name = "Remove Ctrls", description = "Delete the controllers after the bake or the cleanup", default = True, override = {'LIBRARY_OVERRIDABLE'})
+    clean_constraints: bpy.props.BoolProperty(name = "Remove Constraints", description = "Remove the constraints that make the bones follow the controllers, after the bake or the cleanup", default = True, override = {'LIBRARY_OVERRIDABLE'})
+    rebake_to_org: bpy.props.BoolProperty(name = "Rebake Links to Bones", description = "When the selected chains are removed, bake the current animation of the chains linked to them back into the original bones", default = False, override = {'LIBRARY_OVERRIDABLE'})
     
     link_to: bpy.props.EnumProperty(name = 'Link to Chain', description="Link to begining of an active chain or the tip of the chain", default = 1,
                                      items = [('BASE', 'Base','Link to the base of the active chain', 0), ('TIP', 'Tip', 'Link to the tip of the chain', 1)])
@@ -166,13 +166,13 @@ class IsolatedRigs(bpy.types.PropertyGroup):
 class AnimToolBoxUILayout(bpy.types.PropertyGroup):
     '''Layout properties for the UI'''
     quick_menu: bpy.props.BoolProperty(name = "Use Quick Menu", description = "Opens header menu with only icon", default = False)
-    copy_paste_matrix: bpy.props.BoolProperty(name = "Copy Matrix Menu", description = "Opens the menu for copy paste matrices", default = True)
+    copy_paste_matrix: bpy.props.BoolProperty(name = "Copy & Paste Matrix", description = "Show the tools that copy and paste matrices", default = True)
     copy_paste_world: bpy.props.BoolProperty(name = "Copy Paste World Matrix", description = "Copy and Paste the World Matrix", default = False, update = anim_tools.copy_paste_world_update)
     copy_paste_relative: bpy.props.BoolProperty(name = "Copy Paste Relative Matrix", description = "Copy and Paste the Matrix relative to the active bone", default = False, update = anim_tools.copy_paste_relative_update)
-    Inbetweens: bpy.props.BoolProperty(name = "Blendings/Inbetweens", description = "Opens the menu for Inbetweens", default = True)
+    Inbetweens: bpy.props.BoolProperty(name = "Inbetweens", description = "Show the inbetween and mirror sliders", default = True)
     gizmo_size: bpy.props.BoolProperty(name = "Gizmo size", description = "Change the Gizmo size using alt +/- hotkeys", default = False)
     temp_ctrls_switch: bpy.props.BoolProperty(name = "Temp Ctrls Switch", description = "Temp Ctrls Switch", default = True)
-    temp_ctrls_shapes: bpy.props.BoolProperty(name = "Temp Ctrls Shapes", description = "Temp Ctrls Shapes", default = True)
+    temp_ctrls_shapes: bpy.props.BoolProperty(name = "Controllers", description = "Show the settings of the Temp Ctrls controllers: on or off, shape, size and color", default = True)
     
     markers_retimer: bpy.props.BoolProperty(name = "Marker Retimer", description = "Flag when marker retimer turned on", default = False, override = {'LIBRARY_OVERRIDABLE'})
     relative_cursor: bpy.props.BoolProperty(name = "Relative Cursor Mode", description = "Cursor moves relative to the selection", default = False)
@@ -188,8 +188,8 @@ class AnimToolBoxGlobalSettings(bpy.types.PropertyGroup):
     #context.scene.animtoolbox
     marker_frame_range: bpy.props.BoolProperty(name = "Marker Frame Range", description = "Flag when marker frame range turned on", default = False, override = {'LIBRARY_OVERRIDABLE'})
     bake_frame_range: bpy.props.BoolProperty(name = "Bake Frame Range", description = "Flag when marker bake range turned on", default = False, override = {'LIBRARY_OVERRIDABLE'})
-    keyframes_offset: bpy.props.FloatProperty(name = "Keyframes Offset", description = "Interactive slider to offset keyframes back and forth ", soft_max = 2, soft_min = -2, default = 0, update = anim_tools.keyframes_offset_slider)
-    rotation_mode: bpy.props.EnumProperty(name = 'Rotation Mode', description="Describes what kind of setup the bone is part of", override = {'LIBRARY_OVERRIDABLE'}, 
+    keyframes_offset: bpy.props.FloatProperty(name = "Keyframes Offset", description = "Drag to move the keys of the selection back and forth in time; Apply keeps them there", soft_max = 2, soft_min = -2, default = 0, update = anim_tools.keyframes_offset_slider)
+    rotation_mode: bpy.props.EnumProperty(name = 'Rotation Mode', description="The rotation mode that Convert changes the selected bones to", override = {'LIBRARY_OVERRIDABLE'}, 
         items = [('QUATERNION', 'Quaternion','Quaternion Rotation Order - No Gimbal Lock', 0),
             ('XYZ', 'XYZ', 'XYZ Rotation Order', 1), ('XZY', 'XZY','XZY Rotation Order', 2),
             ('YXZ', 'YXZ','YXZ Rotation Order', 3), ('YZX', 'YZX', 'YZX Rotation Order', 4),
@@ -203,10 +203,10 @@ class AnimToolBoxGlobalSettings(bpy.types.PropertyGroup):
     #Blendings
     inbetweener : bpy.props.FloatProperty(name='Inbetween Keyframe', description="Adds an inbetween Keyframe between the Layer's neighbor keyframes", soft_min = -1, soft_max = 1, default=0.0, options = set(), update = anim_tools.add_inbetween_key, override = {'LIBRARY_OVERRIDABLE'})
     
-    gizmo_size: bpy.props.IntProperty(name = "Add to Gizmo Size", description = "Addition to Gizmo Size", max = 100, min = -100, default = 10)
+    gizmo_size: bpy.props.IntProperty(name = "Gizmo Size Step", description = "How much the transform gizmo grows or shrinks with each press of the buttons beside it, or of Alt Numpad + and -", max = 100, min = -100, default = 10)
     
     #Copy/Pase Matrix
-    range_type: bpy.props.EnumProperty(name = 'Paste to Frames', description="Paste to current frame or a range of frames.", update = anim_tools.bake_range_type, 
+    range_type: bpy.props.EnumProperty(name = 'Paste to Frames', description="Where Paste puts the matrix: on the current frame, on the selected keys, or on every frame of a range", update = anim_tools.bake_range_type, 
         items = [('CURRENT', 'Current Frame','Paste Matrix to only current frame', 0),
                 ('SELECTED', 'Selected Keyframes','Paste Matrix only to the selected keyframes', 1),
                 ('RANGE', 'Frame Range','Paste Matrix to a Custom Frame Range', 2),

@@ -63,14 +63,17 @@ def retimed_curves(objects):
             yield channelbag.fcurves, animdata.time_map(obj, action)
 
 class Markers_Retimer(bpy.types.Operator):
-    """Use Markers to retime your keyframes"""
+    """Retime the animation by dragging timeline markers: a key on a marker moves with it, and the time between two markers stretches or squeezes. Press again to stop. Needs at least two markers"""
     bl_idname = "anim.markers_retimer"
-    bl_label = "Markers_Retimer"
+    bl_label = "Markers Retimer"
     bl_options = {'REGISTER', 'UNDO'}
 
     @classmethod
     def poll(cls, context):
-        return len(context.scene.timeline_markers) > 1
+        if len(context.scene.timeline_markers) > 1:
+            return True
+        cls.poll_message_set("Needs at least two timeline markers (M in the timeline adds one)")
+        return False
     
     def store_markers(self, scene):
         #the frame of every marker, in the order of the scene's markers. Only frames are kept: a marker held from
@@ -328,9 +331,9 @@ class Markers_FrameRange(MarkerRange, bpy.types.Operator):
         return {'PASS_THROUGH'}
 
 class Markers_BakeRange(MarkerRange, bpy.types.Operator):
-    """Create Markers for an interactive bake frame range"""
+    """Show the paste range as two timeline markers, which can be dragged to change it"""
     bl_idname = "anim.markers_bakerange"
-    bl_label = "Markers_Bakerange"
+    bl_label = "Range Markers"
     bl_options = {'REGISTER', 'UNDO'}
     
     frame_start: bpy.props.IntProperty(name = 'Frame Start', description="Storing the frame start to check if the property or marker were changed")

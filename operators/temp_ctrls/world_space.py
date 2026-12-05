@@ -65,9 +65,9 @@ class WorldSpaceProperties:
 
 class WorldSpaceCtrls(SetupOperator, bpy.types.Operator, WorldSpaceProperties):
 
-    """Copy and bake the animation to temporary controls"""
+    """Make a control in world space for each selected bone, bake the animation to it, and let the bone follow it. Bake Temp Ctrls hands the animation back"""
     bl_idname = "anim.bake_to_ctrl"
-    bl_label = "Bake_To_Controls"
+    bl_label = "World Space Controls"
     bl_options = {'REGISTER', 'UNDO'}
 
     ws_type: bpy.props.EnumProperty(name = 'Type', description="Select what type of constraints will be used", update = target_bone_position,

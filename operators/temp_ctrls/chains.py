@@ -26,15 +26,22 @@ from .rig import (
 )
 from .removal import rebake_connection_ctrls
 
+def poll_chains(cls, context):
+    '''The poll of linking and unlinking: the chains are selected in Pose Mode'''
+    if context.selected_objects and context.object is not None and context.object.mode == 'POSE':
+        return True
+    cls.poll_message_set("Select the Temp Ctrls chains in Pose Mode")
+    return False
+
 class UnlinkChains(bpy.types.Operator):
     """Unparent Temp Ctrl chains while keeping the original animation"""
     bl_idname = "anim.unlink_temp_chains"
-    bl_label = "Unlink_Temp_Chain"
+    bl_label = "Unlink Temp Chains"
     bl_options = {'REGISTER', 'UNDO'}
     
     @classmethod
     def poll(cls, context):
-        return len(context.selected_objects) and context.object.mode == 'POSE'
+        return poll_chains(cls, context)
 
     def execute(self, context):
         clean_empty_ctrl_items(context.scene)
@@ -101,12 +108,12 @@ class UnlinkChains(bpy.types.Operator):
 class LinkTempChains(bpy.types.Operator):
     """Connect different chains of temp ctrls connected with each other while keeping the original animation"""
     bl_idname = "anim.link_temp_chains"
-    bl_label = "Link_Temp_Chain"
+    bl_label = "Link Temp Chains"
     bl_options = {'REGISTER', 'UNDO'}
     
     @classmethod
     def poll(cls, context):
-        return len(context.selected_objects) and context.object.mode == 'POSE'
+        return poll_chains(cls, context)
     
     def execute(self, context):
         clean_empty_ctrl_items(context.scene)
