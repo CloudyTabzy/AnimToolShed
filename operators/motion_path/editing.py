@@ -40,7 +40,7 @@ from .velocity import calculate_velocities
 from .notifications import check_notification, get_notification_text, remove_notification
 from .handles import (
     align_handles, get_distance, get_handles, get_rotation_difference, get_side_auto,
-    acting_constraints, handles_frame_remove, handles_selection_clear, key_change, keys_blocked, moves_head,
+    acting_constraints, handle_share, handles_frame_remove, handles_selection_clear, key_change, keys_blocked, moves_head,
     mp_update_keyframes, settle_dropped_keys, settle_dropped_turns, still_space,
 )
 from .points import add_distance_to_cyclic, add_distance_to_points, update_mp_points
@@ -476,23 +476,35 @@ def apply_moved_keys(self, context, event, key, coord_3d):
         frames_local_distance = dict()
         #the parents and the object, when they are the same on every frame
         space = still_space(self, context, obj, posebone) if self.channels == 'HEADS' else None
-        #where each key was dropped, for a bone whose constraints can move its head, or turn it on a rotation path
-        settle = key == 'keyframe' and (moves_head(posebone) if self.channels == 'HEADS' else self.posemode and acting_constraints(posebone))
-        dropped = {frame : Vector(self.bones_keyframes_coords[obj_bonename][frame]) for frame in frames_distance} if settle else None
+        #where each key was dropped, for a bone whose constraints can move its head, or turn it on a rotation path; a
+        #handle of a rotation path is drawn on the path, which it moves by a part of its change: always settled
+        if key == 'keyframe':
+            settle = moves_head(posebone) if self.channels == 'HEADS' else self.posemode and acting_constraints(posebone)
+            dropped = {frame : Vector(self.bones_keyframes_coords[obj_bonename][frame]) for frame in frames_distance} if settle else None
+        else:
+            handles = self.bones_handles_right if key == 'handle_r' else self.bones_handles_left
+            settle = self.channels == 'TAILS' and self.posemode
+            dropped = {frame : Vector(handles[obj_bonename][frame]) for frame in frames_distance
+                       if frame in handles.get(obj_bonename, {})} if settle else None
         for frame in frames_distance.keys():
             if self.channels == 'HEADS':
                 local_distance = get_distance(key, self, context, posebone, obj_bonename, frame, space)
             else:
                 local_distance = get_rotation_difference(key, self, context, posebone, obj_bonename, frame)
+                #a handle of a rotation path is drawn on the path: it turns by what moves the curve there that much
+                share = handle_share(self, obj_bonename, frame, key)
+                if local_distance and share != 1.0:
+                    local_distance = [value / share for value in local_distance]
 
             #in the NLA a key is blended with the strips: the keys move by what gives that change of the pose
             frames_local_distance[frame] = key_change(self, context, posebone, obj_bonename, frame, local_distance, key)
 
         #apply the coordinates and distance to all the selected keyframes and handles
         mp_update_keyframes(self, context, obj_bonename, frames_local_distance, key) #
-        if settle:
-            settled = settle_dropped_keys if self.channels == 'HEADS' else settle_dropped_turns
-            unreached += [(obj_bonename, frame) for frame in settled(self, context, posebone, obj_bonename, dropped)]
+        if settle and self.channels == 'HEADS':
+            unreached += [(obj_bonename, frame) for frame in settle_dropped_keys(self, context, posebone, obj_bonename, dropped)]
+        elif settle:
+            unreached += [(obj_bonename, frame) for frame in settle_dropped_turns(self, context, posebone, obj_bonename, dropped, key)]
         update_frames.update(frames_distance.keys())
         
     if context.scene.frame_current_final != self.frame_current:

@@ -662,15 +662,44 @@ def acting_constraints(owner):
     '''True when a constraint of the owner acts: not muted, with some influence'''
     return any(not constraint.mute and constraint.influence > 0.0 for constraint in owner.constraints)
 
-def settle_dropped_turns(self, context, bone, obj_bonename, dropped):
-    '''Correct the rotation keys of a bone whose own constraints turn it (Copy Rotation at part influence, a damped
-    track, a limit) until its tail points where each key was dropped on the rotation path: in rounds, each with the
-    scene evaluated on the key's frame. The turn taken from the evaluated pose would align the tail if nothing turned
-    it; how much of each turn the tail followed (the gain) scales the next one. A turn that does not bring the tail
-    closer is taken back, so a key that a constraint holds stays and does not drift. Returns the keys that stayed
-    away from their drop'''
+def handle_share(self, obj_bonename, frame, key):
+    '''How much a change of a handle's value moves the curve on the handle's own frame: the weight of that control
+    point of its bezier segment at the handle's place in the segment. A handle of a rotation path is drawn on the path
+    at its frame, so a drag turns it by the change divided by this. 1 for a key, and for a handle before the first key
+    or after the last, where no segment of the curve reaches'''
+    if key == 'keyframe':
+        return 1.0
+    times = self.bones_handles_frames.get(obj_bonename, {}).get(frame)
+    keys = sorted(self.mp_bones_keys.get(obj_bonename, []))
+    if times is None or frame not in keys:
+        return 1.0
+    index = keys.index(frame)
+    if key == 'handle_r':
+        if index + 1 >= len(keys):
+            return 1.0
+        place = (times[1] - frame) / (keys[index + 1] - frame)
+        share = 3 * (1 - place) ** 2 * place
+    else:
+        if index == 0:
+            return 1.0
+        place = (times[0] - keys[index - 1]) / (frame - keys[index - 1])
+        share = 3 * (1 - place) * place ** 2
+    if not 0.0 < place < 1.0:
+        return 1.0
+    #a handle very close to its key moves the curve little: the share is kept from making the handle jump far
+    return max(share, 0.1)
+
+def settle_dropped_turns(self, context, bone, obj_bonename, dropped, key = 'keyframe'):
+    '''Correct the rotation keys, or the handles, of a bone on a rotation path until its tail points where each was
+    dropped, on the key's frame or the handle's own: in rounds, each with the scene evaluated there. The turn taken
+    from the evaluated pose would align the tail if nothing turned it, and a handle moves the curve by its share
+    (handle_share); how much of the first turn the tail followed (the gain: the bone's own constraints take a part, and a
+    handle that is not a third into its segment moves the curve by another share) scales the next one. A turn that
+    does not bring the tail closer is taken back, so a key that a constraint holds stays and does not drift. Returns
+    the keys that stayed away from their drop'''
     obj = bone.id_data
     scene = context.scene
+    side = {'handle_l' : 0, 'handle_r' : 1}.get(key)
     frames = dict.fromkeys(dropped)
     last = dict()
     angles = dict()
@@ -679,7 +708,12 @@ def settle_dropped_turns(self, context, bone, obj_bonename, dropped):
         corrections = dict()
         taken_back = dict()
         for frame in list(frames):
-            scene.frame_set(int(frame))
+            if side is None:
+                scene.frame_set(int(frame))
+            else:
+                #the handle's own frame, between two frames (frame_set evaluates again also on the same time)
+                time = self.bones_handles_frames[obj_bonename][frame][side]
+                scene.frame_set(math.floor(time), subframe = time - math.floor(time))
             head = obj.matrix_world @ bone.head
             tail = obj.matrix_world @ bone.tail
             aim = dropped_point(self, context, obj_bonename, dropped[frame]) - head
@@ -690,20 +724,25 @@ def settle_dropped_turns(self, context, bone, obj_bonename, dropped):
                     taken_back[frame] = [-value for value in last[frame]]
                     del frames[frame]
                     continue
-                #the part of the last turn the tail followed
-                gains[frame] = min(max(gains.get(frame, 1.0) * (1.0 - angle / angles[frame]), 0.05), 2.0)
+                #the part of the first full turn the tail followed, kept for the rounds after it: estimated again on
+                #every round, the errors of the estimates multiplied and a turn overshot
+                if frame not in gains:
+                    gains[frame] = min(max(1.0 - angle / angles[frame], 0.05), 2.0)
             angles[frame] = angle
             if angle < 1e-5:
                 del frames[frame]
                 continue
-            turn = get_rotation_difference('keyframe', self, context, bone, obj_bonename, frame)
-            scale = 1.0 / gains.get(frame, 1.0)
-            last[frame] = key_change(self, context, bone, obj_bonename, frame, [value * scale for value in turn], 'keyframe')
+            turn = get_rotation_difference(key, self, context, bone, obj_bonename, frame)
+            if not turn:
+                del frames[frame]
+                continue
+            scale = 1.0 / (gains.get(frame, 1.0) * handle_share(self, obj_bonename, frame, key))
+            last[frame] = key_change(self, context, bone, obj_bonename, frame, [value * scale for value in turn], key)
             corrections[frame] = last[frame]
         corrections.update(taken_back)
         if not corrections:
             break
-        mp_update_keyframes(self, context, obj_bonename, corrections, 'keyframe')
+        mp_update_keyframes(self, context, obj_bonename, corrections, key)
         if not frames:
             break
     return [frame for frame, angle in angles.items() if angle > 1e-3]

@@ -232,6 +232,9 @@ Version 0.2.0, December 2026:
   - On a rotation path, a key of a bone that its own constraints turn
     (Copy Rotation at part influence, a track, a limit) is settled until the
     bone points where the key was dropped.
+  - A dragged handle of a rotation path stays where it was dropped: on the
+    handle's frame the bone points there. Before, a handle moved the path by
+    less than half of the drag.
   - Cursor Offset draws the path from the 3D cursor also on a rig that is
     moved, turned or scaled; it was off by the rig's own transform.
   - A key or handle dragged on the path moves by how far the mouse travels;
