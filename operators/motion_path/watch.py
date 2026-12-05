@@ -488,7 +488,8 @@ def update_dictionaries_keys(self, new_names, old_names):
     
     dicts_to_update = [self.bones_points, self.mp_bones_keys, self.frame_start, self.frame_end, self.avz_frame_start, self.bones_keyframes_coords,
     self.bones_selected_keyframes,self.bones_selected_handles_r, self.bones_selected_handles_l, self.bones_handles_right,
-    self.bones_handles_left, self.bones_handles_frames, self.bones_handles_types, self.mp_bones_keys, self.current_bones_keys]
+    self.bones_handles_left, self.bones_handles_frames, self.bones_handles_types, self.mp_bones_keys, self.current_bones_keys,
+    self.camspace_points, self.batch_line, self.batch_points, self.batch_keyframes, self.batch_selected]
 
     # Adding the bone names from the 2d dictionaries where bone_frame is inside the values
     dicts_to_update += list(self.coords2d_bones_frames.values())

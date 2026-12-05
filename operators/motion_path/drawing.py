@@ -156,8 +156,11 @@ def draw_motionpath_callback_px(self, context):
         with numpy, and the settings are read once: a Python loop over the points made every redraw slow on a
         long path'''
         nonlocal vertices, key_vertices, col_lines, col_points, col_keys
-        if not self.update and not emp.update:
-            return        
+        #a path that has no batches under its name yet (a bone renamed while the tool runs) is built as well
+        missing = (obj_bonename not in self.batch_keyframes or (emp.lines and obj_bonename not in self.batch_line)
+                   or (emp.points and obj_bonename not in self.batch_points))
+        if not self.update and not emp.update and not missing:
+            return
         #setup the hover attribute with the frame value. Either hover_keyframe, hover_handle_r or hover_handle_l
         hover_keyframe = None
         hover_handle_r = None
